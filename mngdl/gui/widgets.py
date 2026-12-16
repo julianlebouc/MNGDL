@@ -67,8 +67,8 @@ class MangaResultCard(ctk.CTkFrame):
             master,
             corner_radius=10,
             border_width=2 if selected else 1,
-            border_color=("#2563eb", "#3b82f6") if selected else ("#d1d5db", "#334155"),
-            fg_color=("#eff6ff", "#1e293b") if selected else ("#ffffff", "#0f172a"),
+            border_color=("#3b82f6", "#60a5fa") if selected else ("#e5e7eb", "#1f2937"),
+            fg_color=("#eff6ff", "#172554") if selected else ("#ffffff", "#111827"),
         )
         self.manga = manga
         self.on_select = on_select
@@ -133,7 +133,7 @@ class MangaResultCard(ctk.CTkFrame):
         langs = ", ".join(manga.available_languages[:4])
         if len(manga.available_languages) > 4:
             langs += f" +{len(manga.available_languages) - 4}"
-        badge_text = f"[{src_name}]" + (f"  •  {langs}" if langs else "")
+        badge_text = f"{src_name}" + (f"  •  {langs}" if langs else "")
         badge_color = _SOURCE_BADGE_COLORS.get(manga.source_id, ("#2563eb", "#60a5fa"))
 
         self.lang_label = ctk.CTkLabel(
@@ -172,8 +172,8 @@ class MangaResultCard(ctk.CTkFrame):
     def set_selected(self, selected: bool) -> None:
         self.configure(
             border_width=2 if selected else 1,
-            border_color=("#2563eb", "#3b82f6") if selected else ("#d1d5db", "#334155"),
-            fg_color=("#eff6ff", "#1e293b") if selected else ("#ffffff", "#0f172a"),
+            border_color=("#3b82f6", "#60a5fa") if selected else ("#e5e7eb", "#1f2937"),
+            fg_color=("#eff6ff", "#172554") if selected else ("#ffffff", "#111827"),
         )
 
 
@@ -192,8 +192,8 @@ class VolumeCard(ctk.CTkFrame):
             master,
             corner_radius=10,
             border_width=1,
-            border_color=("#d1d5db", "#334155"),
-            fg_color=("#ffffff", "#0f172a"),
+            border_color=("#e5e7eb", "#1f2937"),
+            fg_color=("#ffffff", "#111827"),
         )
         self.volume = volume
         self.on_toggle = on_toggle

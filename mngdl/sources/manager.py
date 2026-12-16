@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from typing import Optional
@@ -145,6 +147,12 @@ class SourceManager:
     ) -> None:
         self.mangadex_client = mangadex_client or MangaDexClient()
         self.anilist_client = anilist_client or AniListClient()
+        self._cache_lock = threading.Lock()
+        self._search_ttl = 180.0
+        self._series_ttl = 300.0
+        self._search_cache: dict[tuple[str, str, str, bool, int], tuple[float, tuple[list[MangaInfo], list[str]]]] = {}
+        self._series_cache: dict[tuple[str, str, str, bool, bool], tuple[float, LoadedSeriesData]] = {}
+        self._searched_all_queries: dict[tuple[str, bool], dict[str, float]] = {}
 
         self.sources: dict[str, BaseMangaSource] = {
             "animesama": AnimeSamaSource(),
@@ -423,6 +431,29 @@ class SourceManager:
         merged.sort(key=_rank_key)
         return merged
 
+    def clear_cache(self) -> None:
+        with self._cache_lock:
+            self._search_cache.clear()
+            self._series_cache.clear()
+            self._searched_all_queries.clear()
+
+    def _record_searched_query(self, language: str, allow_suggestive: bool, query: str) -> None:
+        qn = normalize_title_key(query)
+        if not qn:
+            return
+        with self._cache_lock:
+            bucket = self._searched_all_queries.setdefault((language, allow_suggestive), {})
+            bucket[qn] = time.monotonic()
+
+    def _was_query_searched(self, language: str, allow_suggestive: bool, query: str) -> bool:
+        qn = normalize_title_key(query)
+        if not qn:
+            return False
+        now = time.monotonic()
+        with self._cache_lock:
+            ts = self._searched_all_queries.get((language, allow_suggestive), {}).get(qn)
+            return ts is not None and (now - ts) < self._search_ttl
+
     def search(
         self,
         query: str,
@@ -432,6 +463,15 @@ class SourceManager:
         limit_per_source: int = 15,
     ) -> tuple[list[MangaInfo], list[str]]:
         """Search across selected source or combine all language-compatible sources in parallel."""
+        norm_q = (query or "").strip().lower()
+        cache_key = (norm_q, language, source_id, allow_suggestive, limit_per_source)
+        now = time.monotonic()
+        with self._cache_lock:
+            cached = self._search_cache.get(cache_key)
+            if cached and (now - cached[0]) < self._search_ttl:
+                res_list, warn_list = cached[1]
+                return list(res_list), list(warn_list)
+
         if source_id != "auto" and source_id in self.sources:
             src = self.sources[source_id]
             results = src.search(
@@ -440,6 +480,8 @@ class SourceManager:
                 allow_suggestive=allow_suggestive,
                 limit=max(limit_per_source, 25),
             )
+            with self._cache_lock:
+                self._search_cache[cache_key] = (time.monotonic(), (list(results), []))
             return results, []
 
         targets = self.compatible_sources(language)
@@ -453,6 +495,7 @@ class SourceManager:
             allow_suggestive=allow_suggestive,
             limit_per_source=limit_per_source,
         )
+        self._record_searched_query(language, allow_suggestive, query)
 
         # If user searched with a localized/romaji title and some sources missed it, retry them with discovered alt titles
         if (query or "").strip():
@@ -470,11 +513,14 @@ class SourceManager:
                         allow_suggestive=allow_suggestive,
                         limit_per_source=limit_per_source,
                     )
+                    self._record_searched_query(language, allow_suggestive, alt_q)
                     for sid, items in retry_res.items():
                         if items:
                             results_by_source[sid] = items
 
         merged = self._merge_search_results(targets, results_by_source, query, language)
+        with self._cache_lock:
+            self._search_cache[cache_key] = (time.monotonic(), (list(merged), list(warnings)))
         return merged, warnings
 
     def _discover_missing_sources(
@@ -506,8 +552,10 @@ class SourceManager:
             qn = normalize_title_key(q)
             if q and qn and qn not in seen_q:
                 seen_q.add(qn)
+                if self._was_query_searched(language, allow_suggestive, q):
+                    continue
                 search_queries.append(q)
-                if len(search_queries) >= 2:
+                if len(search_queries) >= 1:
                     break
 
         if not search_queries:
@@ -667,13 +715,23 @@ class SourceManager:
         use_anilist: bool = True,
     ) -> LoadedSeriesData:
         """Load chapters from one or all combined sources and enrich volumes/covers/metadata via MangaDex & AniList."""
+        series_key = (manga.source_id, manga.id, language, allow_suggestive, use_anilist)
+        now = time.monotonic()
+        with self._cache_lock:
+            cached = self._series_cache.get(series_key)
+            if cached and (now - cached[0]) < self._series_ttl:
+                return cached[1]
+
         if manga.source_id == "combined" or manga.merged_sources:
-            return self._load_combined_series(
+            loaded = self._load_combined_series(
                 manga=manga,
                 language=language,
                 allow_suggestive=allow_suggestive,
                 use_anilist=use_anilist,
             )
+            with self._cache_lock:
+                self._series_cache[series_key] = (time.monotonic(), loaded)
+            return loaded
 
         src = self.get_source(manga.source_id)
 
@@ -724,7 +782,7 @@ class SourceManager:
                         title=loaded_manga.title,
                     )
 
-        return LoadedSeriesData(
+        loaded = LoadedSeriesData(
             manga=loaded_manga,
             chapters=chapters,
             covers_by_volume=covers,
@@ -732,6 +790,9 @@ class SourceManager:
             anilist=al_meta,
             active_source_ids=[loaded_manga.source_id],
         )
+        with self._cache_lock:
+            self._series_cache[series_key] = (time.monotonic(), loaded)
+        return loaded
 
     def get_chapter_image_urls(self, chapter: ChapterInfo, quality: str = "data") -> list[str]:
         return self.get_source(chapter.source_id).get_chapter_image_urls(chapter, quality=quality)

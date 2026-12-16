@@ -33,6 +33,21 @@ _CHUNK_CHOICES: list[tuple[int, str]] = [
     (20, "Unassigned: 20 ch./pack"),
 ]
 
+_TAB_DEFINITIONS: list[tuple[str, str]] = [
+    ("tab1", "Tab 1"),
+    ("tab2", "Tab 2"),
+    ("downloader", "Downloader"),
+]
+
+# Modern neutral palette (Light, Dark)
+_BG_CANVAS = ("#f3f4f6", "#090d16")
+_BG_SURFACE = ("#ffffff", "#111827")
+_BG_HEADER = ("#ffffff", "#0b1120")
+_BORDER_SUBTLE = ("#e5e7eb", "#1f2937")
+_TEXT_MUTED = ("#6b7280", "#9ca3af")
+_ACCENT = ("#2563eb", "#3b82f6")
+_ACCENT_HOVER = ("#1d4ed8", "#2563eb")
+
 
 class MangaDownloaderApp(ctk.CTk):
     """Desktop application for searching manga across multiple sources and downloading volumes as CBZ."""
@@ -45,11 +60,19 @@ class MangaDownloaderApp(ctk.CTk):
         ctk.set_default_color_theme("blue")
 
         self.title("MNGDL — Multi-Source Manga Volume Downloader (.cbz)")
-        self.geometry("1320x840")
-        self.minsize(1080, 680)
+        self.geometry("1340x860")
+        self.minsize(1100, 700)
+        self.configure(fg_color=_BG_CANVAS)
 
         self.source_manager = SourceManager()
         self.image_cache = ImageCache(self.source_manager)
+
+        # Navigation & lazy-load state
+        self._active_tab: str = "tab1"
+        self._tab_buttons: dict[str, ctk.CTkButton] = {}
+        self._tab_frames: dict[str, ctk.CTkFrame] = {}
+        self._downloader_initialized: bool = False
+        self._logs_visible: bool = False
 
         # Current selection state
         self._search_results: list[MangaInfo] = []
@@ -62,79 +85,202 @@ class MangaDownloaderApp(ctk.CTk):
         self._volume_groups: list[VolumeGroup] = []
         self._volume_cards: list[VolumeCard] = []
 
-        # Async operation state
+        # Async & deduplication state
         self._search_token = 0
         self._load_token = 0
+        self._last_search_key: Optional[tuple[str, str, str, bool]] = None
+        self._loaded_series_key: Optional[tuple[str, str, str, bool, bool]] = None
         self._download_thread: Optional[threading.Thread] = None
         self._cancel_event: Optional[threading.Event] = None
 
         self._build_ui()
         self.protocol("WM_DELETE_WINDOW", self._on_closing)
-
-        # Initial discovery load
-        self.after(250, self._run_search)
+        self._switch_tab("tab1")
 
     # ------------------------------------------------------------------
-    # UI Construction
+    # UI Construction — App Shell & 3 Tabs
     # ------------------------------------------------------------------
     def _build_ui(self) -> None:
-        self.grid_columnconfigure(0, weight=0, minsize=360)
-        self.grid_columnconfigure(1, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(0, weight=0)
         self.grid_rowconfigure(1, weight=1)
-        self.grid_rowconfigure(2, weight=0)
 
-        self._build_header()
-        self._build_search_panel()
-        self._build_manga_panel()
-        self._build_download_bar()
+        self._build_top_nav()
 
-    def _build_header(self) -> None:
-        header = ctk.CTkFrame(self, corner_radius=0, fg_color=("#f1f5f9", "#0b1120"))
-        header.grid(row=0, column=0, columnspan=2, sticky="ew")
-        header.grid_columnconfigure(1, weight=1)
+        self.content_host = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
+        self.content_host.grid(row=1, column=0, sticky="nsew")
+        self.content_host.grid_columnconfigure(0, weight=1)
+        self.content_host.grid_rowconfigure(0, weight=1)
 
-        title_box = ctk.CTkFrame(header, fg_color="transparent")
-        title_box.grid(row=0, column=0, padx=(16, 12), pady=10, sticky="w")
+        # Tab 1 & Tab 2: Clean empty placeholders
+        for tab_id in ("tab1", "tab2"):
+            empty_frame = ctk.CTkFrame(self.content_host, fg_color="transparent", corner_radius=0)
+            empty_frame.grid(row=0, column=0, sticky="nsew")
+            self._tab_frames[tab_id] = empty_frame
+
+        # Tab 3: Downloader (current program page)
+        dl_frame = ctk.CTkFrame(self.content_host, fg_color="transparent", corner_radius=0)
+        dl_frame.grid(row=0, column=0, sticky="nsew")
+        self._tab_frames["downloader"] = dl_frame
+        self._build_downloader_tab(dl_frame)
+
+    def _build_top_nav(self) -> None:
+        nav = ctk.CTkFrame(
+            self,
+            height=54,
+            corner_radius=0,
+            fg_color=_BG_HEADER,
+            border_width=0,
+        )
+        nav.grid(row=0, column=0, sticky="ew")
+        nav.grid_columnconfigure(1, weight=1)
+
+        brand = ctk.CTkFrame(nav, fg_color="transparent")
+        brand.grid(row=0, column=0, padx=(18, 12), pady=10, sticky="w")
         ctk.CTkLabel(
-            title_box,
+            brand,
             text="MNGDL",
-            font=ctk.CTkFont(size=20, weight="bold"),
+            font=ctk.CTkFont(size=18, weight="bold"),
             text_color=("#1d4ed8", "#60a5fa"),
         ).pack(side="left")
         ctk.CTkLabel(
-            title_box,
-            text="  Multi-Source CBZ",
-            font=ctk.CTkFont(size=13),
-            text_color=("#475569", "#94a3b8"),
-        ).pack(side="left")
+            brand,
+            text="  CBZ Studio",
+            font=ctk.CTkFont(size=12),
+            text_color=_TEXT_MUTED,
+        ).pack(side="left", pady=(2, 0))
 
-        search_frame = ctk.CTkFrame(header, fg_color="transparent")
-        search_frame.grid(row=0, column=1, padx=8, pady=10, sticky="ew")
-        search_frame.grid_columnconfigure(0, weight=1)
+        # Segmented pill bar for the 3 tabs
+        pill_bar = ctk.CTkFrame(
+            nav,
+            corner_radius=10,
+            fg_color=("#f3f4f6", "#172033"),
+            border_width=1,
+            border_color=_BORDER_SUBTLE,
+        )
+        pill_bar.grid(row=0, column=1, pady=8)
+
+        for idx, (tab_id, label) in enumerate(_TAB_DEFINITIONS):
+            btn = ctk.CTkButton(
+                pill_bar,
+                text=label,
+                width=120,
+                height=32,
+                corner_radius=8,
+                font=ctk.CTkFont(size=13, weight="bold"),
+                command=lambda tid=tab_id: self._switch_tab(tid),
+            )
+            btn.grid(row=0, column=idx, padx=3, pady=3)
+            self._tab_buttons[tab_id] = btn
+
+        right_actions = ctk.CTkFrame(nav, fg_color="transparent")
+        right_actions.grid(row=0, column=2, padx=(12, 18), pady=10, sticky="e")
+
+        self.theme_btn = ctk.CTkButton(
+            right_actions,
+            text="☀ / ☾",
+            width=54,
+            height=32,
+            corner_radius=8,
+            fg_color="transparent",
+            border_width=1,
+            border_color=_BORDER_SUBTLE,
+            text_color=("#1f2937", "#e5e7eb"),
+            hover_color=("#f3f4f6", "#1f2937"),
+            command=self._toggle_theme,
+        )
+        self.theme_btn.pack(side="right")
+
+        ctk.CTkFrame(nav, height=1, corner_radius=0, fg_color=_BORDER_SUBTLE).grid(
+            row=1, column=0, columnspan=3, sticky="ew"
+        )
+
+    def _switch_tab(self, tab_id: str) -> None:
+        if tab_id not in self._tab_frames:
+            return
+        self._active_tab = tab_id
+        self._tab_frames[tab_id].tkraise()
+
+        for tid, btn in self._tab_buttons.items():
+            if tid == tab_id:
+                btn.configure(
+                    fg_color=_ACCENT,
+                    hover_color=_ACCENT_HOVER,
+                    text_color="#ffffff",
+                )
+            else:
+                btn.configure(
+                    fg_color="transparent",
+                    hover_color=("#e5e7eb", "#1f2937"),
+                    text_color=("#4b5563", "#9ca3af"),
+                )
+
+        # Lazy-load initial popular manga only when Tab 3 is opened for the first time
+        if tab_id == "downloader" and not self._downloader_initialized:
+            self._downloader_initialized = True
+            self.after(60, self._run_search)
+
+    # ------------------------------------------------------------------
+    # Tab 3: Downloader Workspace
+    # ------------------------------------------------------------------
+    def _build_downloader_tab(self, parent: ctk.CTkFrame) -> None:
+        parent.grid_columnconfigure(0, weight=0, minsize=350)
+        parent.grid_columnconfigure(1, weight=1)
+        parent.grid_rowconfigure(0, weight=0)
+        parent.grid_rowconfigure(1, weight=1)
+        parent.grid_rowconfigure(2, weight=0)
+
+        self._build_filter_bar(parent)
+        self._build_search_panel(parent)
+        self._build_manga_panel(parent)
+        self._build_download_bar(parent)
+
+    def _build_filter_bar(self, parent: ctk.CTkFrame) -> None:
+        bar = ctk.CTkFrame(
+            parent,
+            corner_radius=12,
+            fg_color=_BG_SURFACE,
+            border_width=1,
+            border_color=_BORDER_SUBTLE,
+        )
+        bar.grid(row=0, column=0, columnspan=2, padx=14, pady=(12, 8), sticky="ew")
+        bar.grid_columnconfigure(0, weight=1)
+
+        search_box = ctk.CTkFrame(bar, fg_color="transparent")
+        search_box.grid(row=0, column=0, padx=(12, 8), pady=10, sticky="ew")
+        search_box.grid_columnconfigure(0, weight=1)
 
         self.search_entry = ctk.CTkEntry(
-            search_frame,
+            search_box,
             placeholder_text="Search manga (e.g., One Piece, Berserk, Chainsaw Man, Kingdom...)",
             height=36,
+            corner_radius=8,
+            border_width=1,
+            border_color=_BORDER_SUBTLE,
             font=ctk.CTkFont(size=13),
         )
         self.search_entry.grid(row=0, column=0, padx=(0, 8), sticky="ew")
         self.search_entry.bind("<Return>", lambda _e: self._run_search())
 
         self.search_btn = ctk.CTkButton(
-            search_frame,
+            search_box,
             text="Search",
-            width=100,
+            width=92,
             height=36,
+            corner_radius=8,
+            fg_color=_ACCENT,
+            hover_color=_ACCENT_HOVER,
             font=ctk.CTkFont(size=13, weight="bold"),
             command=self._run_search,
         )
         self.search_btn.grid(row=0, column=1)
 
-        controls = ctk.CTkFrame(header, fg_color="transparent")
-        controls.grid(row=0, column=2, padx=(8, 16), pady=10, sticky="e")
+        controls = ctk.CTkFrame(bar, fg_color="transparent")
+        controls.grid(row=0, column=1, padx=(4, 12), pady=10, sticky="e")
 
-        ctk.CTkLabel(controls, text="Source:", font=ctk.CTkFont(size=12)).pack(side="left", padx=(0, 4))
+        ctk.CTkLabel(controls, text="Source", font=ctk.CTkFont(size=12), text_color=_TEXT_MUTED).pack(
+            side="left", padx=(0, 5)
+        )
         src_values = [lbl for _, lbl in SOURCE_CHOICES]
         current_src_lbl = SOURCE_LABELS.get(self.settings.source_id, SOURCE_CHOICES[0][1])
         self.source_var = ctk.StringVar(value=current_src_lbl)
@@ -142,13 +288,16 @@ class MangaDownloaderApp(ctk.CTk):
             controls,
             values=src_values,
             variable=self.source_var,
-            width=185,
+            width=175,
             height=32,
+            corner_radius=8,
             command=self._on_source_changed,
         )
         self.source_menu.pack(side="left", padx=(0, 10))
 
-        ctk.CTkLabel(controls, text="Manga Lang:", font=ctk.CTkFont(size=12)).pack(side="left", padx=(0, 4))
+        ctk.CTkLabel(controls, text="Manga Lang", font=ctk.CTkFont(size=12), text_color=_TEXT_MUTED).pack(
+            side="left", padx=(0, 5)
+        )
         lang_values = [label for _, label in SUPPORTED_LANGUAGES]
         current_label = LANGUAGE_LABELS.get(self.settings.language, SUPPORTED_LANGUAGES[0][1])
         self.lang_var = ctk.StringVar(value=current_label)
@@ -156,8 +305,9 @@ class MangaDownloaderApp(ctk.CTk):
             controls,
             values=lang_values,
             variable=self.lang_var,
-            width=145,
+            width=142,
             height=32,
+            corner_radius=8,
             command=self._on_language_changed,
         )
         self.lang_menu.pack(side="left", padx=(0, 10))
@@ -168,11 +318,12 @@ class MangaDownloaderApp(ctk.CTk):
             controls,
             values=["Original", "Data Saver"],
             variable=self.quality_var,
-            width=110,
+            width=108,
             height=32,
+            corner_radius=8,
             command=self._on_quality_changed,
         )
-        self.quality_menu.pack(side="left", padx=(0, 8))
+        self.quality_menu.pack(side="left", padx=(0, 10))
 
         self.safe_var = ctk.BooleanVar(value=not self.settings.allow_suggestive)
         self.safe_switch = ctk.CTkCheckBox(
@@ -180,31 +331,27 @@ class MangaDownloaderApp(ctk.CTk):
             text="Safe Mode",
             variable=self.safe_var,
             width=88,
+            checkbox_width=18,
+            checkbox_height=18,
+            font=ctk.CTkFont(size=12),
             command=self._on_safe_changed,
         )
-        self.safe_switch.pack(side="left", padx=(0, 8))
+        self.safe_switch.pack(side="left")
 
-        self.theme_btn = ctk.CTkButton(
-            controls,
-            text="☀ / ☾",
-            width=50,
-            height=32,
-            fg_color="transparent",
+    def _build_search_panel(self, parent: ctk.CTkFrame) -> None:
+        left = ctk.CTkFrame(
+            parent,
+            corner_radius=12,
+            fg_color=_BG_SURFACE,
             border_width=1,
-            border_color=("#cbd5e1", "#475569"),
-            text_color=("#1f2937", "#e2e8f0"),
-            command=self._toggle_theme,
+            border_color=_BORDER_SUBTLE,
         )
-        self.theme_btn.pack(side="left")
-
-    def _build_search_panel(self) -> None:
-        left = ctk.CTkFrame(self, corner_radius=0, fg_color=("#f8fafc", "#111827"))
-        left.grid(row=1, column=0, padx=(10, 6), pady=(10, 6), sticky="nsew")
+        left.grid(row=1, column=0, padx=(14, 8), pady=0, sticky="nsew")
         left.grid_rowconfigure(1, weight=1)
         left.grid_columnconfigure(0, weight=1)
 
         top_bar = ctk.CTkFrame(left, fg_color="transparent")
-        top_bar.grid(row=0, column=0, padx=10, pady=(10, 6), sticky="ew")
+        top_bar.grid(row=0, column=0, padx=14, pady=(12, 6), sticky="ew")
         top_bar.grid_columnconfigure(0, weight=1)
 
         self.search_status_label = ctk.CTkLabel(
@@ -215,46 +362,59 @@ class MangaDownloaderApp(ctk.CTk):
         )
         self.search_status_label.grid(row=0, column=0, sticky="w")
 
-        self.results_scroll = ctk.CTkScrollableFrame(left, corner_radius=8)
+        self.results_scroll = ctk.CTkScrollableFrame(left, corner_radius=8, fg_color="transparent")
         self.results_scroll.grid(row=1, column=0, padx=8, pady=(0, 8), sticky="nsew")
         self.results_scroll.grid_columnconfigure(0, weight=1)
 
-    def _build_manga_panel(self) -> None:
-        right = ctk.CTkFrame(self, corner_radius=8)
-        right.grid(row=1, column=1, padx=(6, 10), pady=(10, 6), sticky="nsew")
+    def _build_manga_panel(self, parent: ctk.CTkFrame) -> None:
+        right = ctk.CTkFrame(
+            parent,
+            corner_radius=12,
+            fg_color=_BG_SURFACE,
+            border_width=1,
+            border_color=_BORDER_SUBTLE,
+        )
+        right.grid(row=1, column=1, padx=(0, 14), pady=0, sticky="nsew")
         right.grid_columnconfigure(0, weight=1)
         right.grid_rowconfigure(2, weight=1)
 
-        self.detail_card = ctk.CTkFrame(right, corner_radius=10, fg_color=("#f8fafc", "#0f172a"))
-        self.detail_card.grid(row=0, column=0, padx=10, pady=(10, 6), sticky="ew")
+        self.detail_card = ctk.CTkFrame(
+            right,
+            corner_radius=10,
+            fg_color=("#f9fafb", "#0d1322"),
+            border_width=1,
+            border_color=_BORDER_SUBTLE,
+        )
+        self.detail_card.grid(row=0, column=0, padx=12, pady=(12, 8), sticky="ew")
         self.detail_card.grid_columnconfigure(1, weight=1)
 
         self.detail_cover_label = ctk.CTkLabel(
             self.detail_card,
             text="Manga",
-            width=105,
-            height=150,
+            width=96,
+            height=136,
             corner_radius=8,
-            fg_color=("#e2e8f0", "#1e293b"),
+            fg_color=("#e5e7eb", "#1f2937"),
+            font=ctk.CTkFont(size=11),
         )
         self.detail_cover_label.grid(row=0, column=0, rowspan=4, padx=12, pady=12, sticky="n")
 
         self.detail_title_label = ctk.CTkLabel(
             self.detail_card,
-            text="Select a manga from the list on the left",
+            text="Select a manga from the list",
             anchor="w",
             justify="left",
-            font=ctk.CTkFont(size=18, weight="bold"),
+            font=ctk.CTkFont(size=17, weight="bold"),
         )
         self.detail_title_label.grid(row=0, column=1, padx=(0, 12), pady=(12, 2), sticky="ew")
 
         self.detail_meta_label = ctk.CTkLabel(
             self.detail_card,
-            text=f"{len(self.source_manager.sources)} active sources available — select a manga language and search to begin.",
+            text=f"{len(self.source_manager.sources)} sources ready — select your manga language and search.",
             anchor="w",
             justify="left",
             wraplength=680,
-            text_color=("#475569", "#94a3b8"),
+            text_color=_TEXT_MUTED,
             font=ctk.CTkFont(size=12),
         )
         self.detail_meta_label.grid(row=1, column=1, padx=(0, 12), pady=2, sticky="ew")
@@ -272,7 +432,7 @@ class MangaDownloaderApp(ctk.CTk):
 
         self.detail_desc_box = ctk.CTkTextbox(
             self.detail_card,
-            height=68,
+            height=58,
             wrap="word",
             fg_color="transparent",
             font=ctk.CTkFont(size=12),
@@ -280,9 +440,9 @@ class MangaDownloaderApp(ctk.CTk):
         self.detail_desc_box.grid(row=3, column=1, padx=(0, 12), pady=(2, 10), sticky="ew")
         self.detail_desc_box.configure(state="disabled")
 
-        # Volume toolbar
+        # Sleek Volume Toolbar with ghost secondary buttons
         toolbar = ctk.CTkFrame(right, fg_color="transparent")
-        toolbar.grid(row=1, column=0, padx=10, pady=(2, 4), sticky="ew")
+        toolbar.grid(row=1, column=0, padx=12, pady=(2, 6), sticky="ew")
         toolbar.grid_columnconfigure(5, weight=1)
 
         self.volumes_header_label = ctk.CTkLabel(
@@ -292,11 +452,22 @@ class MangaDownloaderApp(ctk.CTk):
         )
         self.volumes_header_label.grid(row=0, column=0, padx=(2, 10), sticky="w")
 
+        ghost_kwargs = {
+            "fg_color": "transparent",
+            "border_width": 1,
+            "border_color": _BORDER_SUBTLE,
+            "text_color": ("#1f2937", "#e5e7eb"),
+            "hover_color": ("#f3f4f6", "#1f2937"),
+            "corner_radius": 7,
+            "height": 28,
+            "font": ctk.CTkFont(size=12),
+        }
+
         ctk.CTkButton(
-            toolbar, text="Select All", width=95, height=28, command=self._select_all_volumes
+            toolbar, text="Select All", width=86, command=self._select_all_volumes, **ghost_kwargs
         ).grid(row=0, column=1, padx=3)
         ctk.CTkButton(
-            toolbar, text="Deselect All", width=105, height=28, command=self._deselect_all_volumes
+            toolbar, text="Deselect All", width=94, command=self._deselect_all_volumes, **ghost_kwargs
         ).grid(row=0, column=2, padx=3)
 
         chunk_values = [lbl for _, lbl in _CHUNK_CHOICES]
@@ -306,8 +477,9 @@ class MangaDownloaderApp(ctk.CTk):
             toolbar,
             values=chunk_values,
             variable=self.chunk_var,
-            width=180,
+            width=175,
             height=28,
+            corner_radius=7,
             command=self._on_chunk_changed,
         )
         self.chunk_menu.grid(row=0, column=3, padx=(8, 4))
@@ -315,8 +487,11 @@ class MangaDownloaderApp(ctk.CTk):
         self.group_entry = ctk.CTkEntry(
             toolbar,
             placeholder_text="Preferred group (optional)",
-            width=175,
+            width=170,
             height=28,
+            corner_radius=7,
+            border_width=1,
+            border_color=_BORDER_SUBTLE,
             font=ctk.CTkFont(size=12),
         )
         self.group_entry.insert(0, self.settings.preferred_group)
@@ -324,37 +499,58 @@ class MangaDownloaderApp(ctk.CTk):
         self.group_entry.grid(row=0, column=4, padx=(6, 4))
 
         ctk.CTkButton(
-            toolbar,
-            text="Apply",
-            width=75,
-            height=28,
-            command=self._regroup_volumes,
+            toolbar, text="Apply", width=68, command=self._regroup_volumes, **ghost_kwargs
         ).grid(row=0, column=5, padx=2, sticky="w")
 
-        self.volumes_scroll = ctk.CTkScrollableFrame(right, corner_radius=8)
-        self.volumes_scroll.grid(row=2, column=0, padx=10, pady=(2, 10), sticky="nsew")
+        self.volumes_scroll = ctk.CTkScrollableFrame(right, corner_radius=8, fg_color="transparent")
+        self.volumes_scroll.grid(row=2, column=0, padx=8, pady=(0, 8), sticky="nsew")
         self.volumes_scroll.grid_columnconfigure(0, weight=1)
 
-    def _build_download_bar(self) -> None:
-        bottom = ctk.CTkFrame(self, corner_radius=8, fg_color=("#f1f5f9", "#0b1120"))
-        bottom.grid(row=2, column=0, columnspan=2, padx=10, pady=(4, 10), sticky="ew")
-        bottom.grid_columnconfigure(1, weight=1)
+    def _build_download_bar(self, parent: ctk.CTkFrame) -> None:
+        bottom = ctk.CTkFrame(
+            parent,
+            corner_radius=12,
+            fg_color=_BG_SURFACE,
+            border_width=1,
+            border_color=_BORDER_SUBTLE,
+        )
+        bottom.grid(row=2, column=0, columnspan=2, padx=14, pady=(8, 12), sticky="ew")
+        bottom.grid_columnconfigure(0, weight=1)
 
         folder_row = ctk.CTkFrame(bottom, fg_color="transparent")
-        folder_row.grid(row=0, column=0, columnspan=3, padx=12, pady=(10, 6), sticky="ew")
+        folder_row.grid(row=0, column=0, padx=14, pady=(10, 6), sticky="ew")
         folder_row.grid_columnconfigure(1, weight=1)
 
-        ctk.CTkLabel(folder_row, text="Output Folder:", font=ctk.CTkFont(size=12, weight="bold")).grid(
-            row=0, column=0, padx=(0, 8)
+        ctk.CTkLabel(
+            folder_row, text="Output", font=ctk.CTkFont(size=12, weight="bold"), text_color=_TEXT_MUTED
+        ).grid(row=0, column=0, padx=(0, 8))
+
+        self.output_entry = ctk.CTkEntry(
+            folder_row,
+            height=30,
+            corner_radius=7,
+            border_width=1,
+            border_color=_BORDER_SUBTLE,
+            font=ctk.CTkFont(size=12),
         )
-        self.output_entry = ctk.CTkEntry(folder_row, height=30, font=ctk.CTkFont(size=12))
         self.output_entry.insert(0, self.settings.output_dir)
         self.output_entry.grid(row=0, column=1, padx=(0, 6), sticky="ew")
 
-        ctk.CTkButton(folder_row, text="Browse...", width=90, height=30, command=self._choose_folder).grid(
+        ghost_btn = {
+            "fg_color": "transparent",
+            "border_width": 1,
+            "border_color": _BORDER_SUBTLE,
+            "text_color": ("#1f2937", "#e5e7eb"),
+            "hover_color": ("#f3f4f6", "#1f2937"),
+            "corner_radius": 7,
+            "height": 30,
+            "font": ctk.CTkFont(size=12),
+        }
+
+        ctk.CTkButton(folder_row, text="Browse", width=78, command=self._choose_folder, **ghost_btn).grid(
             row=0, column=2, padx=3
         )
-        ctk.CTkButton(folder_row, text="Open", width=70, height=30, command=self._open_output_folder).grid(
+        ctk.CTkButton(folder_row, text="Open", width=66, command=self._open_output_folder, **ghost_btn).grid(
             row=0, column=3, padx=(3, 12)
         )
 
@@ -363,29 +559,38 @@ class MangaDownloaderApp(ctk.CTk):
             folder_row,
             text="Volume Cover",
             variable=self.cover_var,
+            checkbox_width=18,
+            checkbox_height=18,
+            font=ctk.CTkFont(size=12),
             command=self._save_option_prefs,
-        ).grid(row=0, column=4, padx=(0, 10))
+        ).grid(row=0, column=4, padx=(0, 12))
 
         self.anilist_var = ctk.BooleanVar(value=self.settings.use_anilist)
         ctk.CTkCheckBox(
             folder_row,
             text="AniList Metadata",
             variable=self.anilist_var,
+            checkbox_width=18,
+            checkbox_height=18,
+            font=ctk.CTkFont(size=12),
             command=self._save_option_prefs,
         ).grid(row=0, column=5)
 
         action_row = ctk.CTkFrame(bottom, fg_color="transparent")
-        action_row.grid(row=1, column=0, columnspan=3, padx=12, pady=(2, 10), sticky="ew")
+        action_row.grid(row=1, column=0, padx=14, pady=(2, 10), sticky="ew")
         action_row.grid_columnconfigure(1, weight=1)
 
         btn_box = ctk.CTkFrame(action_row, fg_color="transparent")
-        btn_box.grid(row=0, column=0, padx=(0, 12), sticky="w")
+        btn_box.grid(row=0, column=0, padx=(0, 14), sticky="w")
 
         self.download_btn = ctk.CTkButton(
             btn_box,
             text="Download (0 volumes)",
-            width=220,
-            height=38,
+            width=205,
+            height=36,
+            corner_radius=8,
+            fg_color=_ACCENT,
+            hover_color=_ACCENT_HOVER,
             font=ctk.CTkFont(size=13, weight="bold"),
             state="disabled",
             command=self._start_download,
@@ -395,8 +600,9 @@ class MangaDownloaderApp(ctk.CTk):
         self.cancel_btn = ctk.CTkButton(
             btn_box,
             text="Cancel",
-            width=90,
-            height=38,
+            width=82,
+            height=36,
+            corner_radius=8,
             fg_color=("#dc2626", "#b91c1c"),
             hover_color=("#b91c1c", "#991b1b"),
             state="disabled",
@@ -412,17 +618,43 @@ class MangaDownloaderApp(ctk.CTk):
             prog_box,
             text="Ready. Search for a manga and select volumes to download.",
             anchor="w",
+            text_color=_TEXT_MUTED,
             font=ctk.CTkFont(size=12),
         )
         self.progress_label.grid(row=0, column=0, sticky="ew")
 
-        self.progress_bar = ctk.CTkProgressBar(prog_box, height=12)
-        self.progress_bar.grid(row=1, column=0, pady=(4, 0), sticky="ew")
+        self.progress_bar = ctk.CTkProgressBar(prog_box, height=8, corner_radius=4)
+        self.progress_bar.grid(row=1, column=0, pady=(5, 0), sticky="ew")
         self.progress_bar.set(0)
 
-        self.log_box = ctk.CTkTextbox(action_row, width=360, height=58, font=ctk.CTkFont(size=11))
-        self.log_box.grid(row=0, column=2, padx=(12, 0), sticky="e")
+        self.logs_toggle_btn = ctk.CTkButton(
+            action_row,
+            text="Logs ▾",
+            width=74,
+            command=self._toggle_logs,
+            **ghost_btn,
+        )
+        self.logs_toggle_btn.grid(row=0, column=2, padx=(12, 0), sticky="e")
+
+        # Collapsible activity log drawer (hidden by default for an uncluttered UI)
+        self.log_box = ctk.CTkTextbox(
+            bottom,
+            height=78,
+            corner_radius=8,
+            border_width=1,
+            border_color=_BORDER_SUBTLE,
+            font=ctk.CTkFont(size=11),
+        )
         self.log_box.configure(state="disabled")
+
+    def _toggle_logs(self) -> None:
+        self._logs_visible = not self._logs_visible
+        if self._logs_visible:
+            self.log_box.grid(row=2, column=0, padx=14, pady=(0, 10), sticky="ew")
+            self.logs_toggle_btn.configure(text="Logs ▴")
+        else:
+            self.log_box.grid_forget()
+            self.logs_toggle_btn.configure(text="Logs ▾")
 
     # ------------------------------------------------------------------
     # Helpers
@@ -475,7 +707,7 @@ class MangaDownloaderApp(ctk.CTk):
         save_settings(self.settings)
         self._run_search()
         if self._selected_manga is not None and self._selected_manga.source_id in ("mangadex", "combined"):
-            self._select_manga(self._selected_manga)
+            self._select_manga(self._selected_manga, force=True)
 
     def _on_quality_changed(self, label: str) -> None:
         self.settings.quality = "data-saver" if "saver" in label.lower() else "data"
@@ -521,11 +753,16 @@ class MangaDownloaderApp(ctk.CTk):
     # ------------------------------------------------------------------
     # Search
     # ------------------------------------------------------------------
-    def _run_search(self) -> None:
+    def _run_search(self, force: bool = False) -> None:
         query = self.search_entry.get().strip()
         lang = self._current_lang_code()
         source_id = self._current_source_id()
         allow_suggestive = not bool(self.safe_var.get())
+
+        search_key = (query.lower(), lang, source_id, allow_suggestive)
+        if not force and search_key == self._last_search_key and self._search_results:
+            return
+        self._last_search_key = search_key
 
         self._search_token += 1
         token = self._search_token
@@ -587,7 +824,7 @@ class MangaDownloaderApp(ctk.CTk):
                 self.results_scroll,
                 text="No manga found.\nTry another source, switch manga language, or search a different title.",
                 wraplength=290,
-                text_color=("#64748b", "#94a3b8"),
+                text_color=_TEXT_MUTED,
             ).grid(row=0, column=0, padx=10, pady=24)
             return
 
@@ -607,10 +844,18 @@ class MangaDownloaderApp(ctk.CTk):
     # ------------------------------------------------------------------
     # Manga Selection & Volume Loading
     # ------------------------------------------------------------------
-    def _select_manga(self, manga: MangaInfo) -> None:
+    def _select_manga(self, manga: MangaInfo, force: bool = False) -> None:
+        lang = self._current_lang_code()
+        allow_suggestive = not bool(self.safe_var.get())
+        use_anilist = bool(self.anilist_var.get())
+        series_key = (manga.source_id, manga.id, lang, allow_suggestive, use_anilist)
+
+        if not force and series_key == self._loaded_series_key and self._raw_chapters:
+            return
+
         self._selected_manga = manga
         self._selected_anilist = None
-        lang = self._current_lang_code()
+        self._loaded_series_key = series_key
 
         for card in self._result_cards:
             card.set_selected(card.manga.source_id == manga.source_id and card.manga.id == manga.id)
@@ -625,14 +870,14 @@ class MangaDownloaderApp(ctk.CTk):
         else:
             src_name = SOURCE_LABELS.get(manga.source_id, manga.source_id)
         self.detail_title_label.configure(text=f"{title}  [{src_name}]")
-        self.detail_meta_label.configure(text="Loading and merging all sources + MangaDex + AniList...")
+        self.detail_meta_label.configure(text="Loading sources, volume mapping, and metadata...")
         self.detail_tags_label.configure(text="")
         self._set_description("Loading metadata...")
         self.detail_cover_label.configure(image=None, text="...")
         if manga.cover_url:
             self.image_cache.load_async(
                 manga.cover_url,
-                (105, 150),
+                (96, 136),
                 self.detail_cover_label,
                 lambda img: self.detail_cover_label.configure(image=img, text=""),
                 source_id=manga.cover_source_id or (manga.source_id if manga.source_id != "combined" else "mangadex"),
@@ -644,9 +889,6 @@ class MangaDownloaderApp(ctk.CTk):
         self._volume_cards.clear()
         self.volumes_header_label.configure(text="Volumes (loading...)")
         self._update_download_button()
-
-        allow_suggestive = not bool(self.safe_var.get())
-        use_anilist = bool(self.anilist_var.get())
 
         def _worker() -> None:
             try:
@@ -774,7 +1016,7 @@ class MangaDownloaderApp(ctk.CTk):
             ctk.CTkLabel(
                 self.volumes_scroll,
                 text="No chapters or volumes found on this source.",
-                text_color=("#64748b", "#94a3b8"),
+                text_color=_TEXT_MUTED,
                 font=ctk.CTkFont(size=13),
             ).grid(row=0, column=0, padx=16, pady=32)
             self._update_download_button()

@@ -37,6 +37,13 @@ class MangaDexClient:
         self.timeout = timeout
         self._rate_lock = threading.Lock()
         self._last_api_call = 0.0
+        self._cache_lock = threading.Lock()
+        self._cache_ttl = 600.0
+        self._covers_cache: dict[str, tuple[float, dict[str, list[VolumeCover]]]] = {}
+        self._aggregate_cache: dict[str, tuple[float, dict[str, str]]] = {}
+        self._mapping_lookup_cache: dict[
+            str, tuple[float, tuple[dict[str, str], dict[str, list[VolumeCover]], Optional[MangaInfo]]]
+        ] = {}
 
     def _throttle(self) -> None:
         with self._rate_lock:
@@ -237,6 +244,12 @@ class MangaDexClient:
 
     def get_manga_covers(self, manga_id: str) -> dict[str, list[VolumeCover]]:
         """Fetch official volume covers grouped by volume key."""
+        now = time.monotonic()
+        with self._cache_lock:
+            cached = self._covers_cache.get(manga_id)
+            if cached and (now - cached[0]) < self._cache_ttl:
+                return {k: list(v) for k, v in cached[1].items()}
+
         covers: dict[str, list[VolumeCover]] = defaultdict(list)
         offset = 0
         limit = 100
@@ -270,10 +283,19 @@ class MangaDexClient:
             if not batch or offset >= total:
                 break
 
-        return dict(covers)
+        result = dict(covers)
+        with self._cache_lock:
+            self._covers_cache[manga_id] = (time.monotonic(), result)
+        return {k: list(v) for k, v in result.items()}
 
     def get_aggregate_mapping(self, manga_id: str) -> dict[str, str]:
         """Fetch MangaDex aggregate volume->chapter table (across all languages) as chapter->volume."""
+        now = time.monotonic()
+        with self._cache_lock:
+            cached = self._aggregate_cache.get(manga_id)
+            if cached and (now - cached[0]) < self._cache_ttl:
+                return dict(cached[1])
+
         payload = self._get_json(f"/manga/{manga_id}/aggregate")
         volumes = payload.get("volumes") or {}
         chapter_to_vol: dict[str, str] = {}
@@ -291,7 +313,9 @@ class MangaDexClient:
                 ch_str = str((ch_obj or {}).get("chapter") or ch_key or "").strip()
                 if ch_str and ch_str.lower() != "none":
                     chapter_to_vol[ch_str] = vol_str
-        return chapter_to_vol
+        with self._cache_lock:
+            self._aggregate_cache[manga_id] = (time.monotonic(), chapter_to_vol)
+        return dict(chapter_to_vol)
 
     def find_volume_mapping_and_covers(
         self, title: str
@@ -300,6 +324,13 @@ class MangaDexClient:
         cleaned = (title or "").strip()
         if not cleaned:
             return {}, {}, None
+        cache_key = cleaned.lower()
+        now = time.monotonic()
+        with self._cache_lock:
+            cached = self._mapping_lookup_cache.get(cache_key)
+            if cached and (now - cached[0]) < self._cache_ttl:
+                m_map, m_covs, m_info = cached[1]
+                return dict(m_map), {k: list(v) for k, v in m_covs.items()}, m_info
         try:
             candidates = self.search_manga(
                 query=cleaned,
@@ -329,6 +360,9 @@ class MangaDexClient:
             covers = self.get_manga_covers(best.id)
         except MangaDexError:
             covers = {}
+        result = (mapping, covers, best)
+        with self._cache_lock:
+            self._mapping_lookup_cache[cache_key] = (time.monotonic(), result)
         return mapping, covers, best
 
     def get_chapter_image_urls(self, chapter_id: str, quality: str = "data") -> list[str]:

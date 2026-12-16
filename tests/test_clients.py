@@ -134,3 +134,25 @@ def test_anilist_client_by_id_and_cache() -> None:
     assert meta1.writers == ["Tatsuki Fujimoto"]
     assert meta1.artists == ["Tatsuki Fujimoto"]
     assert meta1.total_volumes == 11
+
+
+def test_mangadex_mapping_and_covers_are_cached() -> None:
+    session = MagicMock()
+    session.headers = {}
+
+    agg_payload = {"volumes": {"1": {"volume": "1", "chapters": {"1": {"chapter": "1"}}}}}
+    cov_payload = {
+        "total": 1,
+        "data": [{"attributes": {"fileName": "v1.jpg", "volume": "1", "locale": "en"}}],
+    }
+    session.get.side_effect = [_mock_response(200, agg_payload), _mock_response(200, cov_payload)]
+
+    client = MangaDexClient(session=session, min_request_interval=0.0)
+    m1 = client.get_aggregate_mapping("manga-1")
+    m2 = client.get_aggregate_mapping("manga-1")
+    c1 = client.get_manga_covers("manga-1")
+    c2 = client.get_manga_covers("manga-1")
+
+    assert m1 == {"1": "1"} and m2 == {"1": "1"}
+    assert list(c1.keys()) == ["1"] and list(c2.keys()) == ["1"]
+    assert session.get.call_count == 2

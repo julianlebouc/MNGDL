@@ -796,3 +796,45 @@ def test_source_manager_and_badge_registry_in_sync() -> None:
     }.issubset(fr_sources)
 
 
+def test_source_manager_caches_search_and_skips_redundant_discovery() -> None:
+    md_client = MagicMock()
+    md_client.find_volume_mapping_and_covers.return_value = ({}, {}, None)
+    al_client = MagicMock()
+    al_client.fetch_metadata.return_value = None
+
+    mgr = SourceManager(mangadex_client=md_client, anilist_client=al_client)
+
+    s1 = MagicMock()
+    s1.source_id = "weebcentral"
+    s1.display_name = "WeebCentral (EN)"
+    s1.supports_language.side_effect = lambda l: l == "en"
+    s1.search.return_value = [MangaInfo(id="wc1", title="Dandadan", source_id="weebcentral", available_languages=["en"])]
+    s1.load_series.return_value = (
+        MangaInfo(id="wc1", title="Dandadan", source_id="weebcentral"),
+        [ChapterInfo(id="c1", volume="1", chapter="1", title="Ch 1", language="en", pages=20, source_id="weebcentral")],
+        {},
+    )
+
+    s2 = MagicMock()
+    s2.source_id = "mangapill"
+    s2.display_name = "MangaPill (EN)"
+    s2.supports_language.side_effect = lambda l: l == "en"
+    s2.search.return_value = []
+
+    mgr.sources = {"weebcentral": s1, "mangapill": s2}
+
+    # Repeated identical search hits cache (0 extra source calls)
+    r1, _ = mgr.search("Dandadan", "en", source_id="auto")
+    r2, _ = mgr.search("dandadan", "en", source_id="auto")
+    assert len(r1) == 1 and len(r2) == 1
+    assert s1.search.call_count == 1
+    assert s2.search.call_count == 1
+
+    # Opening the manga does NOT re-search s2 for "Dandadan" since it was already searched across all EN sources
+    loaded1 = mgr.load_series_enriched(r1[0], "en", use_anilist=False)
+    loaded2 = mgr.load_series_enriched(r1[0], "en", use_anilist=False)
+    assert loaded1 is loaded2
+    assert s2.search.call_count == 1
+    assert s1.load_series.call_count == 1
+
+

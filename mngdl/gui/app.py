@@ -6,9 +6,10 @@ import os
 import subprocess
 import sys
 import threading
+import tkinter
 from pathlib import Path
 from tkinter import filedialog, messagebox
-from typing import Optional
+from typing import Callable, Optional
 
 import customtkinter as ctk
 
@@ -27,7 +28,7 @@ from ..utils import (
 from .home_tab import HomeTab
 from .image_cache import ImageCache
 from .library_tab import LibraryTab
-from .widgets import MangaResultCard, VolumeCard
+from .widgets import MangaResultCard, VolumeCard, clear_label_image, reset_scrollable_frame
 
 _CHUNK_CHOICES: list[tuple[int, str]] = [
     (0, "Unassigned: Group all"),
@@ -704,6 +705,12 @@ class MangaDownloaderApp(ctk.CTk):
                 return val
         return 0
 
+    def _safe_after(self, callback: Callable[[], None]) -> None:
+        try:
+            self.after(0, callback)
+        except (RuntimeError, AttributeError, tkinter.TclError):
+            pass
+
     def _log(self, message: str) -> None:
         def _append() -> None:
             self.log_box.configure(state="normal")
@@ -711,7 +718,7 @@ class MangaDownloaderApp(ctk.CTk):
             self.log_box.see("end")
             self.log_box.configure(state="disabled")
 
-        self.after(0, _append)
+        self._safe_after(_append)
 
     def _save_option_prefs(self) -> None:
         self.settings.include_cover = bool(self.cover_var.get())
@@ -724,6 +731,7 @@ class MangaDownloaderApp(ctk.CTk):
     def _on_source_changed(self, _label: str) -> None:
         self.settings.source_id = self._current_source_id()
         save_settings(self.settings)
+        self._clear_manga_selection()
         if self.search_entry.get().strip():
             self._run_search()
 
@@ -732,10 +740,7 @@ class MangaDownloaderApp(ctk.CTk):
         self.settings.language = lang
         save_settings(self.settings)
         self.home_tab.set_filters(lang, self.settings.allow_suggestive)
-        if self.search_entry.get().strip():
-            self._run_search()
-        if self._selected_manga is not None and self._selected_manga.source_id in ("mangadex", "combined"):
-            self._select_manga(self._selected_manga, force=True)
+        self._refresh_for_language_change(lang)
 
     def _on_quality_changed(self, label: str) -> None:
         self.settings.quality = "data-saver" if "saver" in label.lower() else "data"
@@ -746,24 +751,41 @@ class MangaDownloaderApp(ctk.CTk):
         self.settings.allow_suggestive = allow
         save_settings(self.settings)
         self.home_tab.set_filters(self.settings.language, allow)
-        if self.search_entry.get().strip():
-            self._run_search()
+        self._refresh_for_safe_change(allow)
 
     def _sync_lang_from_home(self, lang_code: str) -> None:
         self.settings.language = lang_code
         save_settings(self.settings)
         self.lang_var.set(LANGUAGE_LABELS.get(lang_code, SUPPORTED_LANGUAGES[0][1]))
-        if self.search_entry.get().strip():
-            self._run_search()
-        if self._selected_manga is not None and self._selected_manga.source_id in ("mangadex", "combined"):
-            self._select_manga(self._selected_manga, force=True)
+        self._refresh_for_language_change(lang_code)
 
     def _sync_safe_from_home(self, allow_suggestive: bool) -> None:
         self.settings.allow_suggestive = allow_suggestive
         save_settings(self.settings)
         self.safe_var.set(not allow_suggestive)
+        self._refresh_for_safe_change(allow_suggestive)
+
+    def _refresh_for_language_change(self, lang: str) -> None:
+        prev_manga = self._selected_manga
         if self.search_entry.get().strip():
-            self._run_search()
+            self._run_search(clear_selection=False)
+        if prev_manga is not None:
+            if prev_manga.source_id in ("mangadex", "combined") or self.source_manager.get_source(
+                prev_manga.source_id
+            ).supports_language(lang):
+                self._select_manga(prev_manga, force=True)
+            else:
+                self._clear_manga_selection()
+
+    def _refresh_for_safe_change(self, allow_suggestive: bool) -> None:
+        prev_manga = self._selected_manga
+        if self.search_entry.get().strip():
+            self._run_search(clear_selection=False)
+        if prev_manga is not None:
+            if not allow_suggestive and prev_manga.content_rating != "safe":
+                self._clear_manga_selection()
+            else:
+                self._select_manga(prev_manga, force=True)
 
     def _on_library_dir_changed(self, path_str: str) -> None:
         self.settings.library_dir = path_str
@@ -773,6 +795,10 @@ class MangaDownloaderApp(ctk.CTk):
         lang = self._current_lang_code()
         title = manga.preferred_title(lang)
         self._switch_tab("downloader")
+
+        self._search_token += 1
+        self._last_search_key = None
+        self.search_btn.configure(state="normal")
 
         self.search_entry.delete(0, "end")
         self.search_entry.insert(0, title)
@@ -797,6 +823,8 @@ class MangaDownloaderApp(ctk.CTk):
                 cover_filename=manga.cover_filename,
                 direct_cover_url=manga.direct_cover_url,
                 cover_source_id="mangadex",
+                cover_manga_id=manga.cover_manga_id or manga.id,
+                cover_referer=manga.cover_referer,
                 available_languages=list(manga.available_languages),
                 anilist_id=manga.anilist_id,
                 last_volume=manga.last_volume,
@@ -810,6 +838,7 @@ class MangaDownloaderApp(ctk.CTk):
         self._switch_tab("downloader")
         self.search_entry.delete(0, "end")
         self.search_entry.insert(0, title)
+        self._clear_manga_selection()
         self._run_search(force=True)
 
     def _on_chunk_changed(self, _label: str) -> None:
@@ -829,7 +858,7 @@ class MangaDownloaderApp(ctk.CTk):
             self.output_entry.delete(0, "end")
             self.output_entry.insert(0, chosen)
             self._save_option_prefs()
-            self._render_volume_cards()
+            self._render_volume_cards(reset_scroll=False)
 
     def _open_output_folder(self) -> None:
         path = Path(self.output_entry.get().strip() or self.settings.output_dir)
@@ -860,12 +889,47 @@ class MangaDownloaderApp(ctk.CTk):
             wraplength=280,
             text_color=_TEXT_MUTED,
         ).grid(row=0, column=0, padx=12, pady=28)
+        reset_scrollable_frame(self.results_scroll, to_top=True)
 
-    def _run_search(self, force: bool = False) -> None:
+    def _clear_manga_selection(self) -> None:
+        self._load_token += 1
+        self.image_cache.cancel_widget(self.detail_cover_label)
+        self._selected_manga = None
+        self._selected_anilist = None
+        self._loaded_series_key = None
+        self._raw_chapters = []
+        self._covers_by_volume = {}
+        self._chapter_to_volume = {}
+        self._volume_groups = []
+
+        for card in self._result_cards:
+            card.set_selected(False)
+
+        clear_label_image(self.detail_cover_label, text="Manga")
+        self.detail_title_label.configure(text="Select a manga from the list")
+        self.detail_meta_label.configure(
+            text=f"{len(self.source_manager.sources)} sources ready — select your manga language and search."
+        )
+        self.detail_tags_label.configure(text="")
+        self.detail_desc_box.configure(state="normal")
+        self.detail_desc_box.delete("1.0", "end")
+        self.detail_desc_box.yview_moveto(0.0)
+        self.detail_desc_box.configure(state="disabled")
+
+        for child in self.volumes_scroll.winfo_children():
+            child.destroy()
+        self._volume_cards.clear()
+        self.volumes_header_label.configure(text="Volumes")
+        reset_scrollable_frame(self.volumes_scroll, to_top=True)
+        self._update_download_button()
+
+    def _run_search(self, force: bool = False, clear_selection: bool = True) -> None:
         query = self.search_entry.get().strip()
         if not query:
             self._search_token += 1
             self.search_btn.configure(state="normal")
+            if clear_selection:
+                self._clear_manga_selection()
             self._show_empty_search_prompt()
             return
 
@@ -876,10 +940,30 @@ class MangaDownloaderApp(ctk.CTk):
         search_key = (query.lower(), lang, source_id, allow_suggestive)
         if not force and search_key == self._last_search_key and self._search_results:
             return
+
+        query_or_source_changed = (
+            self._last_search_key is None
+            or self._last_search_key[0] != query.lower()
+            or self._last_search_key[2] != source_id
+        )
+        if clear_selection and (force or query_or_source_changed):
+            self._clear_manga_selection()
+
         self._last_search_key = search_key
 
         self._search_token += 1
         token = self._search_token
+
+        for child in self.results_scroll.winfo_children():
+            child.destroy()
+        self._result_cards.clear()
+        self._search_results = []
+        ctk.CTkLabel(
+            self.results_scroll,
+            text="Searching across sources...",
+            text_color=_TEXT_MUTED,
+        ).grid(row=0, column=0, padx=12, pady=28)
+        reset_scrollable_frame(self.results_scroll, to_top=True)
 
         self.search_status_label.configure(text="Searching across sources...")
         self.search_btn.configure(state="disabled")
@@ -893,9 +977,9 @@ class MangaDownloaderApp(ctk.CTk):
                     allow_suggestive=allow_suggestive,
                     limit_per_source=15,
                 )
-                self.after(0, lambda: self._on_search_complete(token, query, lang, results, warnings, None))
+                self._safe_after(lambda: self._on_search_complete(token, query, lang, results, warnings, None))
             except SourceError as exc:
-                self.after(0, lambda: self._on_search_complete(token, query, lang, [], [], str(exc)))
+                self._safe_after(lambda: self._on_search_complete(token, query, lang, [], [], str(exc)))
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -920,6 +1004,8 @@ class MangaDownloaderApp(ctk.CTk):
             self._log(f"⚠ {w}")
 
         if error:
+            self._search_results = []
+            self._last_search_key = None
             self.search_status_label.configure(text="Search Error")
             ctk.CTkLabel(
                 self.results_scroll,
@@ -927,6 +1013,7 @@ class MangaDownloaderApp(ctk.CTk):
                 wraplength=290,
                 text_color=("#dc2626", "#f87171"),
             ).grid(row=0, column=0, padx=10, pady=20)
+            reset_scrollable_frame(self.results_scroll, to_top=True)
             return
 
         self._search_results = results
@@ -939,6 +1026,7 @@ class MangaDownloaderApp(ctk.CTk):
                 wraplength=290,
                 text_color=_TEXT_MUTED,
             ).grid(row=0, column=0, padx=10, pady=24)
+            reset_scrollable_frame(self.results_scroll, to_top=True)
             return
 
         selected_key = (self._selected_manga.source_id, self._selected_manga.id) if self._selected_manga else None
@@ -954,9 +1042,27 @@ class MangaDownloaderApp(ctk.CTk):
             card.grid(row=idx, column=0, padx=4, pady=4, sticky="ew")
             self._result_cards.append(card)
 
+        reset_scrollable_frame(self.results_scroll, to_top=True)
+
     # ------------------------------------------------------------------
     # Manga Selection & Volume Loading
     # ------------------------------------------------------------------
+    def _load_detail_cover(self, manga: MangaInfo) -> None:
+        self.image_cache.cancel_widget(self.detail_cover_label)
+        if manga.cover_url:
+            clear_label_image(self.detail_cover_label, text="...")
+            self.image_cache.load_async(
+                manga.cover_url,
+                (96, 136),
+                self.detail_cover_label,
+                lambda img: self.detail_cover_label.configure(image=img, text=""),
+                source_id=manga.cover_source_id or (manga.source_id if manga.source_id != "combined" else "mangadex"),
+                referer=manga.cover_referer or manga.source_url or None,
+                on_error=lambda: clear_label_image(self.detail_cover_label, text="N/A"),
+            )
+        else:
+            clear_label_image(self.detail_cover_label, text="N/A")
+
     def _select_manga(self, manga: MangaInfo, force: bool = False) -> None:
         lang = self._current_lang_code()
         allow_suggestive = not bool(self.safe_var.get())
@@ -969,12 +1075,17 @@ class MangaDownloaderApp(ctk.CTk):
         self._selected_manga = manga
         self._selected_anilist = None
         self._loaded_series_key = series_key
+        self._raw_chapters = []
+        self._covers_by_volume = {}
+        self._chapter_to_volume = {}
+        self._volume_groups = []
 
         for card in self._result_cards:
             card.set_selected(card.manga.source_id == manga.source_id and card.manga.id == manga.id)
 
         self._load_token += 1
         token = self._load_token
+        initial_cover_url = manga.cover_url
 
         title = manga.preferred_title(lang)
         if manga.source_id == "combined" and manga.merged_sources:
@@ -986,21 +1097,19 @@ class MangaDownloaderApp(ctk.CTk):
         self.detail_meta_label.configure(text="Loading sources, volume mapping, and metadata...")
         self.detail_tags_label.configure(text="")
         self._set_description("Loading metadata...")
-        self.detail_cover_label.configure(image=None, text="...")
-        if manga.cover_url:
-            self.image_cache.load_async(
-                manga.cover_url,
-                (96, 136),
-                self.detail_cover_label,
-                lambda img: self.detail_cover_label.configure(image=img, text=""),
-                source_id=manga.cover_source_id or (manga.source_id if manga.source_id != "combined" else "mangadex"),
-                referer=manga.source_url or None,
-            )
+        self._load_detail_cover(manga)
 
         for child in self.volumes_scroll.winfo_children():
             child.destroy()
         self._volume_cards.clear()
         self.volumes_header_label.configure(text="Volumes (loading...)")
+        ctk.CTkLabel(
+            self.volumes_scroll,
+            text="Loading chapters & volumes...",
+            text_color=_TEXT_MUTED,
+            font=ctk.CTkFont(size=13),
+        ).grid(row=0, column=0, padx=16, pady=32)
+        reset_scrollable_frame(self.volumes_scroll, to_top=True)
         self._update_download_button()
 
         def _worker() -> None:
@@ -1011,9 +1120,9 @@ class MangaDownloaderApp(ctk.CTk):
                     allow_suggestive=allow_suggestive,
                     use_anilist=use_anilist,
                 )
-                self.after(0, lambda: self._on_manga_loaded(token, lang, loaded, None))
+                self._safe_after(lambda: self._on_manga_loaded(token, lang, initial_cover_url, loaded, None))
             except SourceError as exc:
-                self.after(0, lambda: self._on_manga_loaded(token, lang, None, str(exc)))
+                self._safe_after(lambda: self._on_manga_loaded(token, lang, initial_cover_url, None, str(exc)))
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -1021,12 +1130,14 @@ class MangaDownloaderApp(ctk.CTk):
         self.detail_desc_box.configure(state="normal")
         self.detail_desc_box.delete("1.0", "end")
         self.detail_desc_box.insert("1.0", text or "No description available.")
+        self.detail_desc_box.yview_moveto(0.0)
         self.detail_desc_box.configure(state="disabled")
 
     def _on_manga_loaded(
         self,
         token: int,
         lang: str,
+        initial_cover_url: Optional[str],
         loaded: Optional[LoadedSeriesData],
         error: Optional[str],
     ) -> None:
@@ -1034,8 +1145,20 @@ class MangaDownloaderApp(ctk.CTk):
             return
 
         if error or loaded is None:
+            self._loaded_series_key = None
             self.detail_meta_label.configure(text=f"Error: {error}")
+            self._set_description(f"Failed to load series: {error}")
             self.volumes_header_label.configure(text="Volumes (error)")
+            for child in self.volumes_scroll.winfo_children():
+                child.destroy()
+            self._volume_cards.clear()
+            ctk.CTkLabel(
+                self.volumes_scroll,
+                text=f"Failed to load volumes: {error}",
+                text_color=("#dc2626", "#f87171"),
+                wraplength=560,
+            ).grid(row=0, column=0, padx=16, pady=32)
+            reset_scrollable_frame(self.volumes_scroll, to_top=True)
             return
 
         for w in loaded.warnings:
@@ -1048,6 +1171,9 @@ class MangaDownloaderApp(ctk.CTk):
         self._raw_chapters = loaded.chapters
         self._covers_by_volume = loaded.covers_by_volume
         self._chapter_to_volume = loaded.chapter_to_volume
+
+        if manga.cover_url and manga.cover_url != initial_cover_url:
+            self._load_detail_cover(manga)
 
         active_sids = loaded.active_source_ids or [manga.source_id]
         src_names = [SOURCE_LABELS.get(sid, sid) for sid in active_sids]
@@ -1107,12 +1233,13 @@ class MangaDownloaderApp(ctk.CTk):
         )
         self._render_volume_cards()
 
-    def _render_volume_cards(self) -> None:
+    def _render_volume_cards(self, reset_scroll: bool = True) -> None:
         for child in self.volumes_scroll.winfo_children():
             child.destroy()
         self._volume_cards.clear()
 
         if not self._selected_manga:
+            reset_scrollable_frame(self.volumes_scroll, to_top=True)
             return
 
         lang = self._current_lang_code()
@@ -1132,6 +1259,7 @@ class MangaDownloaderApp(ctk.CTk):
                 text_color=_TEXT_MUTED,
                 font=ctk.CTkFont(size=13),
             ).grid(row=0, column=0, padx=16, pady=32)
+            reset_scrollable_frame(self.volumes_scroll, to_top=True)
             self._update_download_button()
             return
 
@@ -1147,6 +1275,7 @@ class MangaDownloaderApp(ctk.CTk):
             card.grid(row=idx, column=0, padx=4, pady=4, sticky="ew")
             self._volume_cards.append(card)
 
+        reset_scrollable_frame(self.volumes_scroll, to_top=reset_scroll)
         self._update_download_button()
 
     def _select_all_volumes(self) -> None:
@@ -1208,8 +1337,7 @@ class MangaDownloaderApp(ctk.CTk):
 
                 def _on_prog(done: int, total: int, msg: str, v_idx: int = idx) -> None:
                     frac = ((v_idx - 1) + (done / max(total, 1))) / total_vols
-                    self.after(
-                        0,
+                    self._safe_after(
                         lambda f=frac, m=msg, vi=v_idx: (
                             self.progress_bar.set(min(max(f, 0.0), 1.0)),
                             self.progress_label.configure(text=f"[{vi}/{total_vols}] {m}"),
@@ -1237,7 +1365,7 @@ class MangaDownloaderApp(ctk.CTk):
                 except Exception as exc:  # noqa: BLE001
                     self._log(f"✖ Error on {vol.display_name}: {exc}")
 
-            self.after(0, lambda: self._on_download_finished(completed, total_vols))
+            self._safe_after(lambda: self._on_download_finished(completed, total_vols))
 
         self._download_thread = threading.Thread(target=_worker, daemon=True)
         self._download_thread.start()
@@ -1256,7 +1384,7 @@ class MangaDownloaderApp(ctk.CTk):
             self.progress_label.configure(text=f"Cancelled ({completed}/{total} {vol_word} completed).")
         else:
             self.progress_label.configure(text=f"Done: {completed}/{total} {vol_word} saved as .cbz!")
-        self._render_volume_cards()
+        self._render_volume_cards(reset_scroll=False)
         self._update_download_button()
         if completed > 0:
             self.library_tab._scanned_once = False  # Mark library for refresh next time user visits Library tab

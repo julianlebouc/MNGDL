@@ -270,6 +270,8 @@ class SourceManager:
         cover_filename: Optional[str] = None
         direct_cover_url: Optional[str] = None
         cover_source_id: Optional[str] = None
+        cover_manga_id: Optional[str] = None
+        cover_referer: Optional[str] = None
         anilist_id: Optional[int] = None
         year: Optional[int] = None
         status: str = ""
@@ -318,13 +320,15 @@ class SourceManager:
             if not last_volume and item.last_volume:
                 last_volume = item.last_volume
 
-            if not cover_filename and item.cover_filename:
-                cover_filename = item.cover_filename
-                if not cover_source_id:
-                    cover_source_id = item.source_id
-            if not direct_cover_url and item.direct_cover_url:
-                direct_cover_url = item.direct_cover_url
-                cover_source_id = item.cover_source_id or item.source_id
+            if not cover_filename and not direct_cover_url:
+                if item.cover_filename:
+                    cover_filename = item.cover_filename
+                    cover_manga_id = item.cover_manga_id or item.id
+                    cover_source_id = item.cover_source_id or item.source_id
+                elif item.direct_cover_url:
+                    direct_cover_url = item.direct_cover_url
+                    cover_source_id = item.cover_source_id or item.source_id
+                    cover_referer = item.cover_referer or item.source_url or None
 
         display_title = lead.preferred_title(language)
         if not display_title:
@@ -347,6 +351,8 @@ class SourceManager:
             cover_filename=cover_filename,
             direct_cover_url=direct_cover_url,
             cover_source_id=cover_source_id or lead.source_id,
+            cover_manga_id=cover_manga_id,
+            cover_referer=cover_referer,
             available_languages=avail_langs or ([language] if language != "all" else []),
             anilist_id=anilist_id,
             last_volume=last_volume,
@@ -690,6 +696,9 @@ class SourceManager:
             else manga
         )
         merged_manga.title = manga.preferred_title(language) or merged_manga.title
+        if not merged_manga.cover_url and al_meta and al_meta.cover_url:
+            merged_manga.direct_cover_url = al_meta.cover_url
+            merged_manga.cover_source_id = "mangadex"
 
         # Preserve priority order for active_source_ids
         active_source_ids = sorted(
@@ -772,6 +781,14 @@ class SourceManager:
                     for lang_k, desc_v in md_info.descriptions.items():
                         if lang_k not in loaded_manga.descriptions:
                             loaded_manga.descriptions[lang_k] = desc_v
+                    if not loaded_manga.cover_filename and not loaded_manga.direct_cover_url:
+                        if md_info.cover_filename:
+                            loaded_manga.cover_filename = md_info.cover_filename
+                            loaded_manga.cover_manga_id = md_info.id
+                            loaded_manga.cover_source_id = "mangadex"
+                        elif md_info.direct_cover_url:
+                            loaded_manga.direct_cover_url = md_info.direct_cover_url
+                            loaded_manga.cover_source_id = md_info.cover_source_id or "mangadex"
 
             al_meta: Optional[AniListMetadata] = None
             if al_future is not None:
@@ -781,6 +798,9 @@ class SourceManager:
                         anilist_id=loaded_manga.anilist_id,
                         title=loaded_manga.title,
                     )
+                if al_meta and al_meta.cover_url and not loaded_manga.cover_url:
+                    loaded_manga.direct_cover_url = al_meta.cover_url
+                    loaded_manga.cover_source_id = "mangadex"
 
         loaded = LoadedSeriesData(
             manga=loaded_manga,

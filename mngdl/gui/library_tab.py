@@ -6,10 +6,12 @@ import os
 import subprocess
 import sys
 import threading
+import tkinter
+import weakref
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tkinter import filedialog, messagebox
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import customtkinter as ctk
 
@@ -23,6 +25,7 @@ from ..library import (
 )
 from ..mangadex_client import MangaDexClient, MangaDexError
 from ..utils import natural_number_key
+from .widgets import clear_label_image, reset_scrollable_frame
 
 _BG_SURFACE = ("#ffffff", "#111827")
 _BG_CARD = ("#f9fafb", "#0d1322")
@@ -41,6 +44,20 @@ class _LocalCoverLoader:
         self._executor = ThreadPoolExecutor(max_workers=2)
         self._lock = threading.Lock()
         self._cache: dict[tuple[str, tuple[int, int]], ctk.CTkImage] = {}
+        self._widget_generations: weakref.WeakKeyDictionary[Any, int] = weakref.WeakKeyDictionary()
+
+    def _bump_generation_locked(self, widget: Any) -> int:
+        gen = self._widget_generations.get(widget, 0) + 1
+        self._widget_generations[widget] = gen
+        return gen
+
+    def cancel_widget(self, widget: ctk.CTkBaseClass) -> None:
+        with self._lock:
+            self._bump_generation_locked(widget)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._cache.clear()
 
     def load_async(
         self,
@@ -49,10 +66,11 @@ class _LocalCoverLoader:
         widget: ctk.CTkBaseClass,
         callback: Callable[[ctk.CTkImage], None],
     ) -> None:
-        if not cbz_path:
-            return
-        key = (str(cbz_path), size)
         with self._lock:
+            gen = self._bump_generation_locked(widget)
+            if not cbz_path:
+                return
+            key = (str(cbz_path), size)
             cached = self._cache.get(key)
         if cached is not None:
             callback(cached)
@@ -67,6 +85,8 @@ class _LocalCoverLoader:
                 if not widget.winfo_exists():
                     return
                 with self._lock:
+                    if self._widget_generations.get(widget) != gen:
+                        return
                     img = self._cache.get(key)
                     if img is None:
                         img = ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=size)
@@ -75,7 +95,10 @@ class _LocalCoverLoader:
                         self._cache[key] = img
                 callback(img)
 
-            widget.after(0, _apply)
+            try:
+                widget.after(0, _apply)
+            except (RuntimeError, AttributeError, tkinter.TclError):
+                pass
 
         self._executor.submit(_worker)
 
@@ -209,6 +232,7 @@ class LibraryTab(ctk.CTkFrame):
         self._all_series: list[LocalMangaSeries] = []
         self._series_cards: list[LocalSeriesCard] = []
         self._selected_series: Optional[LocalMangaSeries] = None
+        self._last_filter_text: Optional[str] = None
         self._scan_token = 0
         self._scanned_once = False
 
@@ -288,7 +312,7 @@ class LibraryTab(ctk.CTkFrame):
             border_color=_BORDER_SUBTLE,
             font=ctk.CTkFont(size=12),
         )
-        self.filter_entry.bind("<KeyRelease>", lambda _e: self._render_series_list())
+        self.filter_entry.bind("<KeyRelease>", lambda _e: self._render_series_list(force=False))
         self.filter_entry.grid(row=0, column=5, padx=(0, 14), pady=10)
 
         # Left Panel: Series List
@@ -491,12 +515,16 @@ class LibraryTab(ctk.CTkFrame):
 
         self._scan_token += 1
         token = self._scan_token
+        self._cover_loader.clear()
         self.list_header_label.configure(text="Scanning local library...")
         self.scan_btn.configure(state="disabled")
 
         def _worker() -> None:
             series_list = scan_library_folder(Path(folder_str), read_metadata=True)
-            self.after(0, lambda: self._on_scan_complete(token, series_list))
+            try:
+                self.after(0, lambda: self._on_scan_complete(token, series_list))
+            except (RuntimeError, AttributeError, tkinter.TclError):
+                pass
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -505,7 +533,7 @@ class LibraryTab(ctk.CTkFrame):
             return
         self.scan_btn.configure(state="normal")
         self._all_series = series_list
-        self._render_series_list()
+        self._render_series_list(force=True)
 
         # Re-select matching series or first series
         if self._selected_series:
@@ -521,12 +549,16 @@ class LibraryTab(ctk.CTkFrame):
         else:
             self._clear_details()
 
-    def _render_series_list(self) -> None:
+    def _render_series_list(self, force: bool = True) -> None:
+        filt = self.filter_entry.get().strip().lower()
+        if not force and filt == self._last_filter_text:
+            return
+        self._last_filter_text = filt
+
         for child in self.series_scroll.winfo_children():
             child.destroy()
         self._series_cards.clear()
 
-        filt = self.filter_entry.get().strip().lower()
         visible = [s for s in self._all_series if not filt or filt in s.title.lower()]
 
         total_files = sum(s.file_count for s in visible)
@@ -546,6 +578,7 @@ class LibraryTab(ctk.CTkFrame):
                 wraplength=280,
                 text_color=_TEXT_MUTED,
             ).grid(row=0, column=0, padx=12, pady=24)
+            reset_scrollable_frame(self.series_scroll, to_top=True)
             return
 
         selected_key = (self._selected_series.folder_path, self._selected_series.title) if self._selected_series else None
@@ -560,20 +593,27 @@ class LibraryTab(ctk.CTkFrame):
             card.grid(row=idx, column=0, padx=4, pady=4, sticky="ew")
             self._series_cards.append(card)
 
+        reset_scrollable_frame(self.series_scroll, to_top=True)
+
     def _clear_details(self) -> None:
         self._selected_series = None
-        self.detail_cover_label.configure(image=None, text="CBZ")
+        self._cover_loader.cancel_widget(self.detail_cover_label)
+        clear_label_image(self.detail_cover_label, text="CBZ")
         self.detail_title_label.configure(text="No series selected")
         self.detail_meta_label.configure(text="Download manga or select a folder containing .cbz files.")
         self.detail_desc_label.configure(text="")
-        self.check_official_btn.configure(state="disabled")
+        self.check_official_btn.configure(state="disabled", text="Check Official Total (Online)")
         self.find_missing_btn.configure(state="disabled")
-        self.missing_title_label.configure(text="Missing Volumes")
+        self.missing_title_label.configure(
+            text="Missing Volumes",
+            text_color=ctk.ThemeManager.theme["CTkLabel"]["text_color"],
+        )
         self.missing_body_label.configure(text="No series selected.", text_color=_TEXT_MUTED)
         for child in self.volumes_scroll.winfo_children():
             child.destroy()
+        reset_scrollable_frame(self.volumes_scroll, to_top=True)
 
-    def _select_series(self, series: LocalMangaSeries) -> None:
+    def _select_series(self, series: LocalMangaSeries, *, reset_scroll: bool = True, reset_official_btn: bool = True) -> None:
         self._selected_series = series
         for card in self._series_cards:
             card.set_selected(card.series.folder_path == series.folder_path and card.series.title == series.title)
@@ -596,7 +636,8 @@ class LibraryTab(ctk.CTkFrame):
             desc = desc[:217].rstrip() + "..."
         self.detail_desc_label.configure(text=desc or series.genres or "")
 
-        self.detail_cover_label.configure(image=None, text="CBZ")
+        self._cover_loader.cancel_widget(self.detail_cover_label)
+        clear_label_image(self.detail_cover_label, text="CBZ")
         if series.cover_source_cbz:
             self._cover_loader.load_async(
                 series.cover_source_cbz,
@@ -605,11 +646,12 @@ class LibraryTab(ctk.CTkFrame):
                 lambda img: self.detail_cover_label.configure(image=img, text=""),
             )
 
-        self.check_official_btn.configure(state="normal", text="Check Official Total (Online)")
+        if reset_official_btn:
+            self.check_official_btn.configure(state="normal", text="Check Official Total (Online)")
         self.find_missing_btn.configure(state="normal")
-        self._render_missing_and_owned(series)
+        self._render_missing_and_owned(series, reset_scroll=reset_scroll)
 
-    def _render_missing_and_owned(self, series: LocalMangaSeries) -> None:
+    def _render_missing_and_owned(self, series: LocalMangaSeries, *, reset_scroll: bool = True) -> None:
         owned_str = (
             ", ".join(f"Vol. {n}" for n in series.owned_volume_numbers)
             if series.owned_volume_numbers
@@ -653,6 +695,8 @@ class LibraryTab(ctk.CTkFrame):
 
         for idx, vf in enumerate(series.volumes):
             self._build_volume_row(idx, vf)
+
+        reset_scrollable_frame(self.volumes_scroll, to_top=reset_scroll)
 
     def _build_volume_row(self, row_idx: int, vf: LocalVolumeFile) -> None:
         row = ctk.CTkFrame(
@@ -737,7 +781,10 @@ class LibraryTab(ctk.CTkFrame):
                                 break
                 except MangaDexError:
                     pass
-            self.after(0, lambda: self._on_official_total_checked(series, total))
+            try:
+                self.after(0, lambda: self._on_official_total_checked(series, total))
+            except (RuntimeError, AttributeError, tkinter.TclError):
+                pass
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -753,7 +800,7 @@ class LibraryTab(ctk.CTkFrame):
                 state="normal",
                 text=f"Official Total: {total}" if total else "Total Unknown",
             )
-            self._select_series(series)
+            self._select_series(series, reset_scroll=False, reset_official_btn=False)
 
     def _open_in_downloader(self) -> None:
         if self._selected_series:

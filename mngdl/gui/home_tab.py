@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import tkinter
 from typing import Callable, Optional
 
 import customtkinter as ctk
@@ -11,6 +12,7 @@ from ..mangadex_client import MangaDexClient, MangaDexError
 from ..models import MangaInfo
 from ..utils import LANGUAGE_LABELS, SUPPORTED_LANGUAGES
 from .image_cache import ImageCache
+from .widgets import clear_label_image, reset_scrollable_frame
 
 _PAGE_SIZE = 18
 _GRID_COLUMNS = 3
@@ -120,9 +122,10 @@ class PopularMangaCard(ctk.CTkFrame):
                 self.cover_label,
                 lambda img: self.cover_label.configure(image=img, text=""),
                 source_id="mangadex",
+                on_error=lambda: clear_label_image(self.cover_label, text="N/A"),
             )
         else:
-            self.cover_label.configure(text="N/A")
+            clear_label_image(self.cover_label, text="N/A")
 
     def _on_enter(self, _event: object) -> None:
         self.configure(border_color=_BORDER_HOVER)
@@ -268,7 +271,7 @@ class HomeTab(ctk.CTkFrame):
         def _on_yscroll(first: str, last: str) -> None:
             orig_set(first, last)
             try:
-                if float(last) >= 0.88:
+                if self._items and float(last) >= 0.88:
                     self._maybe_load_more()
             except (TypeError, ValueError):
                 pass
@@ -345,10 +348,7 @@ class HomeTab(ctk.CTkFrame):
             child.destroy()
         self._cards.clear()
 
-        try:
-            self.scroll._parent_canvas.yview_moveto(0.0)
-        except Exception:  # noqa: BLE001
-            pass
+        reset_scrollable_frame(self.scroll, to_top=True)
 
         self._load_next_page()
 
@@ -382,6 +382,8 @@ class HomeTab(ctk.CTkFrame):
                 self.after(0, lambda: self._on_page_loaded(token, lang, offset, items, has_more, None))
             except MangaDexError as exc:
                 self.after(0, lambda: self._on_page_loaded(token, lang, offset, [], False, str(exc)))
+            except (RuntimeError, AttributeError, tkinter.TclError):
+                pass
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -402,12 +404,20 @@ class HomeTab(ctk.CTkFrame):
             self.count_label.configure(text="Failed to load popular manga")
             self.load_more_btn.configure(state="normal", text="Retry")
             if offset == 0:
+                for child in self.scroll.winfo_children():
+                    child.destroy()
                 ctk.CTkLabel(
                     self.scroll,
                     text=f"Unable to load popular titles: {error}",
                     text_color=("#dc2626", "#f87171"),
                 ).grid(row=0, column=0, columnspan=_GRID_COLUMNS, padx=16, pady=28)
+                reset_scrollable_frame(self.scroll, to_top=True)
             return
+
+        if offset == 0:
+            for child in self.scroll.winfo_children():
+                child.destroy()
+            self._cards.clear()
 
         # Deduplicate across pages by manga ID
         existing_ids = {m.id for m in self._items}
@@ -425,6 +435,7 @@ class HomeTab(ctk.CTkFrame):
                 text=f"No popular manga found for {lang.upper()}.",
                 text_color=_TEXT_MUTED,
             ).grid(row=0, column=0, columnspan=_GRID_COLUMNS, padx=16, pady=32)
+            reset_scrollable_frame(self.scroll, to_top=True)
             return
 
         for rel_idx, manga in enumerate(new_items):
@@ -440,6 +451,8 @@ class HomeTab(ctk.CTkFrame):
             )
             card.grid(row=r, column=c, padx=6, pady=6, sticky="nsew")
             self._cards.append(card)
+
+        reset_scrollable_frame(self.scroll, to_top=(offset == 0))
 
         self.count_label.configure(text=f"{len(self._items)} titles in {lang.upper()}")
         if self._has_more:

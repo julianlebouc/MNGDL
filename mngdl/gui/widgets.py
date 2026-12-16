@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tkinter
 from typing import Callable
 
 import customtkinter as ctk
@@ -9,6 +10,26 @@ import customtkinter as ctk
 from ..models import MangaInfo, VolumeGroup
 from ..sources.manager import SOURCE_LABELS
 from .image_cache import ImageCache
+
+
+def clear_label_image(label: ctk.CTkLabel, text: str = "") -> None:
+    """Clear any displayed CTkImage on a CTkLabel (image=None leaves the stale Tk PhotoImage)."""
+    label.configure(image="", text=text)
+
+
+def reset_scrollable_frame(scroll_frame: ctk.CTkScrollableFrame, *, to_top: bool = True) -> None:
+    """Recalculate CTkScrollableFrame scrollregion after content changes and optionally scroll to top."""
+    try:
+        if not scroll_frame.winfo_children():
+            tkinter.Frame.configure(scroll_frame, height=1)
+        scroll_frame.update_idletasks()
+        canvas = scroll_frame._parent_canvas  # noqa: SLF001
+        bbox = canvas.bbox("all")
+        canvas.configure(scrollregion=bbox if bbox else (0, 0, 0, 0))
+        if to_top:
+            canvas.yview_moveto(0.0)
+    except (RuntimeError, AttributeError, tkinter.TclError):
+        pass
 
 _SOURCE_BADGE_COLORS: dict[str, tuple[str, str]] = {
     "combined": ("#0284c7", "#38bdf8"),
@@ -158,13 +179,17 @@ class MangaResultCard(ctk.CTkFrame):
                 self.cover_label,
                 self._set_cover,
                 source_id=manga.cover_source_id or (manga.source_id if manga.source_id != "combined" else "mangadex"),
-                referer=manga.source_url or None,
+                referer=manga.cover_referer or manga.source_url or None,
+                on_error=self._on_cover_error,
             )
         else:
-            self.cover_label.configure(text="N/A")
+            clear_label_image(self.cover_label, text="N/A")
 
     def _set_cover(self, img: ctk.CTkImage) -> None:
         self.cover_label.configure(image=img, text="")
+
+    def _on_cover_error(self) -> None:
+        clear_label_image(self.cover_label, text="N/A")
 
     def _handle_click(self, _event: object) -> None:
         self.on_select(self.manga)
@@ -307,12 +332,16 @@ class VolumeCard(ctk.CTkFrame):
                 self.cover_label,
                 self._set_cover,
                 source_id=cov_source,
+                on_error=self._on_cover_error,
             )
         else:
-            self.cover_label.configure(text="CBZ")
+            clear_label_image(self.cover_label, text="CBZ")
 
     def _set_cover(self, img: ctk.CTkImage) -> None:
         self.cover_label.configure(image=img, text="")
+
+    def _on_cover_error(self) -> None:
+        clear_label_image(self.cover_label, text="CBZ")
 
     def _on_checkbox(self) -> None:
         self.on_toggle()

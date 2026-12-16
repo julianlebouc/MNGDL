@@ -92,7 +92,8 @@ def build_volume_cbz(
                             if (volume.cover and not volume.cover.direct_url)
                             else (manga.cover_source_id or (manga.source_id if manga.source_id != "combined" else "mangadex"))
                         )
-                        cov_referer = manga.source_url if cov_source != "mangadex" and manga.source_url else None
+                        cov_ref_src = manga.cover_referer or manga.source_url
+                        cov_referer = cov_ref_src if cov_source != "mangadex" and cov_ref_src else None
                         cov_bytes = _download_bytes(cover_url, cov_source, cov_referer)
                         cov_ext = detect_image_extension(cov_bytes)
                         if cov_ext:

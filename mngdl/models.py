@@ -25,6 +25,8 @@ class MangaInfo:
     cover_filename: Optional[str] = None
     direct_cover_url: Optional[str] = None
     cover_source_id: Optional[str] = None
+    cover_manga_id: Optional[str] = None
+    cover_referer: Optional[str] = None
     available_languages: list[str] = field(default_factory=list)
     anilist_id: Optional[int] = None
     last_volume: Optional[str] = None
@@ -36,7 +38,8 @@ class MangaInfo:
             return self.direct_cover_url
         if not self.cover_filename:
             return None
-        return f"https://uploads.mangadex.org/covers/{self.id}/{self.cover_filename}.256.jpg"
+        target_id = self.cover_manga_id or self.id
+        return f"https://uploads.mangadex.org/covers/{target_id}/{self.cover_filename}.256.jpg"
 
     @property
     def cover_full_url(self) -> Optional[str]:
@@ -44,7 +47,8 @@ class MangaInfo:
             return self.direct_cover_url
         if not self.cover_filename:
             return None
-        return f"https://uploads.mangadex.org/covers/{self.id}/{self.cover_filename}"
+        target_id = self.cover_manga_id or self.id
+        return f"https://uploads.mangadex.org/covers/{target_id}/{self.cover_filename}"
 
     def preferred_title(self, lang: str) -> str:
         if lang in self.alt_titles and self.alt_titles[lang]:

@@ -87,6 +87,7 @@ class MangaDownloaderApp(ctk.CTk):
         self._chapter_to_volume: dict[str, str] = {}
         self._volume_groups: list[VolumeGroup] = []
         self._volume_cards: list[VolumeCard] = []
+        self._volume_source_overrides: dict[str, str] = {}
 
         # Async & deduplication state
         self._search_token = 0
@@ -901,6 +902,7 @@ class MangaDownloaderApp(ctk.CTk):
         self._covers_by_volume = {}
         self._chapter_to_volume = {}
         self._volume_groups = []
+        self._volume_source_overrides = {}
 
         for card in self._result_cards:
             card.set_selected(False)
@@ -1072,6 +1074,11 @@ class MangaDownloaderApp(ctk.CTk):
         if not force and series_key == self._loaded_series_key and self._raw_chapters:
             return
 
+        if self._selected_manga is None or (self._selected_manga.source_id, self._selected_manga.id) != (
+            manga.source_id,
+            manga.id,
+        ):
+            self._volume_source_overrides = {}
         self._selected_manga = manga
         self._selected_anilist = None
         self._loaded_series_key = series_key
@@ -1079,6 +1086,7 @@ class MangaDownloaderApp(ctk.CTk):
         self._covers_by_volume = {}
         self._chapter_to_volume = {}
         self._volume_groups = []
+        self._volume_source_overrides = {}
 
         for card in self._result_cards:
             card.set_selected(card.manga.source_id == manga.source_id and card.manga.id == manga.id)
@@ -1166,6 +1174,11 @@ class MangaDownloaderApp(ctk.CTk):
 
         manga = loaded.manga
         al_meta = loaded.anilist
+        if self._selected_manga is None or (self._selected_manga.source_id, self._selected_manga.id) != (
+            manga.source_id,
+            manga.id,
+        ):
+            self._volume_source_overrides = {}
         self._selected_manga = manga
         self._selected_anilist = al_meta
         self._raw_chapters = loaded.chapters
@@ -1230,8 +1243,15 @@ class MangaDownloaderApp(ctk.CTk):
             preferred_group=pref_group,
             chapter_to_volume=self._chapter_to_volume,
             chunk_uncategorized=chunk_size,
+            volume_sources=self._volume_source_overrides,
         )
         self._render_volume_cards()
+
+    def _on_volume_source_changed(self, volume_key: str, source_id: str) -> None:
+        if source_id == "auto":
+            self._volume_source_overrides.pop(volume_key, None)
+        else:
+            self._volume_source_overrides[volume_key] = source_id
 
     def _render_volume_cards(self, reset_scroll: bool = True) -> None:
         for child in self.volumes_scroll.winfo_children():
@@ -1271,6 +1291,7 @@ class MangaDownloaderApp(ctk.CTk):
                 already_exists=target_file.exists(),
                 image_cache=self.image_cache,
                 on_toggle=self._update_download_button,
+                on_source_change=self._on_volume_source_changed,
             )
             card.grid(row=idx, column=0, padx=4, pady=4, sticky="ew")
             self._volume_cards.append(card)

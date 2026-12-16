@@ -134,10 +134,12 @@ def group_chapters_by_volume(
     preferred_group: str = "",
     chapter_to_volume: Optional[dict[str, str]] = None,
     chunk_uncategorized: int = 0,
+    volume_sources: Optional[dict[str, str]] = None,
 ) -> list[VolumeGroup]:
     """Group chapters by volume, map uncategorized chapters when known, deduplicate teams, and attach covers."""
     covers_by_volume = covers_by_volume or {}
     chapter_to_volume = chapter_to_volume or {}
+    volume_sources = volume_sources or {}
 
     downloadable = [ch for ch in chapters if ch.is_downloadable]
     external = [ch for ch in chapters if not ch.is_downloadable]
@@ -180,6 +182,56 @@ def group_chapters_by_volume(
     group_freq = Counter(ch.scanlation_group for ch in downloadable if ch.scanlation_group)
     pref_lower = preferred_group.strip().lower()
 
+    def _score(c: ChapterInfo) -> tuple[int, int, int, str]:
+        pref_match = 1 if (pref_lower and pref_lower in c.scanlation_group.lower()) else 0
+        freq = group_freq.get(c.scanlation_group, 0)
+        return (pref_match, freq, c.pages, c.publish_at)
+
+    def _build_per_source_options(
+        bundles: list[ChapterInfo],
+        ch_map: dict[str, list[ChapterInfo]],
+        sorted_ch_keys: list[str],
+        auto_chapters: list[ChapterInfo],
+        auto_dup: int,
+    ) -> tuple[dict[str, list[ChapterInfo]], dict[str, int]]:
+        per_src_raw: dict[str, tuple[list[ChapterInfo], int]] = {}
+        bundles_by_src: dict[str, list[ChapterInfo]] = defaultdict(list)
+        for b in bundles:
+            bundles_by_src[b.source_id].append(b)
+        for sid, s_bundles in bundles_by_src.items():
+            best_b = max(s_bundles, key=_score) if pref_lower else s_bundles[0]
+            per_src_raw[sid] = ([best_b], max(0, len(s_bundles) - 1))
+
+        ch_sids = {
+            c.source_id
+            for ck in sorted_ch_keys
+            for c in ch_map.get(ck, [])
+            if c.source_id not in per_src_raw
+        }
+        for sid in ch_sids:
+            sid_chapters: list[ChapterInfo] = []
+            sid_dup = 0
+            for ck in sorted_ch_keys:
+                cands = [c for c in ch_map.get(ck, []) if c.source_id == sid]
+                if not cands:
+                    continue
+                if len(cands) > 1:
+                    sid_dup += len(cands) - 1
+                sid_chapters.append(max(cands, key=_score))
+            if sid_chapters:
+                per_src_raw[sid] = (sid_chapters, sid_dup)
+
+        ordered_sids = sorted(
+            per_src_raw.keys(),
+            key=lambda s: (0 if per_src_raw[s][0][0].is_volume_bundle else 1, -len(per_src_raw[s][0]), s),
+        )
+        opts: dict[str, list[ChapterInfo]] = {"auto": auto_chapters}
+        dups: dict[str, int] = {"auto": auto_dup}
+        for sid in ordered_sids:
+            opts[sid] = per_src_raw[sid][0]
+            dups[sid] = per_src_raw[sid][1]
+        return opts, dups
+
     bundles_by_vol: dict[str, list[ChapterInfo]] = defaultdict(list)
     by_vol_and_ch: dict[str, dict[str, list[ChapterInfo]]] = defaultdict(lambda: defaultdict(list))
 
@@ -200,38 +252,42 @@ def group_chapters_by_volume(
 
     result: list[VolumeGroup] = []
     for vol_key in sorted_vol_keys:
-        # Prefer native full-volume bundle if the source already provides one for this volume
+        ch_map = by_vol_and_ch.get(vol_key, {})
+        sorted_ch_keys = sorted(ch_map.keys(), key=natural_number_key)
+
+        # Prefer native full-volume bundle if a source already provides one for this volume
         if vol_key in bundles_by_vol:
             chosen_bundles = bundles_by_vol[vol_key]
-            cover = pick_best_cover(covers_by_volume.get(vol_key, []), preferred_lang)
-            result.append(
-                VolumeGroup(
-                    volume_key=vol_key,
-                    display_name=format_volume_display(vol_key),
-                    chapters=[chosen_bundles[0]],
-                    external_chapters=sorted(ext_by_vol.get(vol_key, []), key=lambda c: natural_number_key(c.chapter)),
-                    duplicate_count=max(0, len(chosen_bundles) - 1),
-                    cover=cover,
-                )
+            auto_chapters = [chosen_bundles[0]]
+            auto_dup = max(0, len(chosen_bundles) - 1)
+            source_options, source_duplicates = _build_per_source_options(
+                chosen_bundles, ch_map, sorted_ch_keys, auto_chapters, auto_dup
             )
+            cover = pick_best_cover(covers_by_volume.get(vol_key, []), preferred_lang)
+            vg = VolumeGroup(
+                volume_key=vol_key,
+                display_name=format_volume_display(vol_key),
+                chapters=list(auto_chapters),
+                external_chapters=sorted(ext_by_vol.get(vol_key, []), key=lambda c: natural_number_key(c.chapter)),
+                duplicate_count=auto_dup,
+                cover=cover,
+                source_options=source_options,
+                source_duplicates=source_duplicates,
+            )
+            chosen_src = volume_sources.get(vol_key)
+            if chosen_src and chosen_src in vg.source_options:
+                vg.select_source(chosen_src)
+            result.append(vg)
             continue
 
         chosen_chapters: list[ChapterInfo] = []
         dup_count = 0
 
-        ch_map = by_vol_and_ch.get(vol_key, {})
-        for ch_key in sorted(ch_map.keys(), key=natural_number_key):
+        for ch_key in sorted_ch_keys:
             candidates = ch_map[ch_key]
             if len(candidates) > 1:
                 dup_count += len(candidates) - 1
-
-            def _score(c: ChapterInfo) -> tuple[int, int, int, str]:
-                pref_match = 1 if (pref_lower and pref_lower in c.scanlation_group.lower()) else 0
-                freq = group_freq.get(c.scanlation_group, 0)
-                return (pref_match, freq, c.pages, c.publish_at)
-
-            best = max(candidates, key=_score)
-            chosen_chapters.append(best)
+            chosen_chapters.append(max(candidates, key=_score))
 
         ext_list = sorted(ext_by_vol.get(vol_key, []), key=lambda c: natural_number_key(c.chapter))
         cover = pick_best_cover(covers_by_volume.get(vol_key, []), preferred_lang)
@@ -241,29 +297,45 @@ def group_chapters_by_volume(
             for pack_idx in range(0, len(chosen_chapters), chunk_uncategorized):
                 pack_num = (pack_idx // chunk_uncategorized) + 1
                 pack_chapters = chosen_chapters[pack_idx : pack_idx + chunk_uncategorized]
+                pack_keys = sorted_ch_keys[pack_idx : pack_idx + chunk_uncategorized]
                 pack_key = f"Pack {pack_num:02d}"
-                result.append(
-                    VolumeGroup(
-                        volume_key=pack_key,
-                        display_name=format_volume_display(pack_key),
-                        chapters=pack_chapters,
-                        external_chapters=ext_list if pack_num == 1 else [],
-                        duplicate_count=dup_count if pack_num == 1 else 0,
-                        cover=None,
-                    )
+                pack_dup = dup_count if pack_num == 1 else 0
+                pack_opts, pack_dups = _build_per_source_options(
+                    [], ch_map, pack_keys, pack_chapters, pack_dup
                 )
+                vg = VolumeGroup(
+                    volume_key=pack_key,
+                    display_name=format_volume_display(pack_key),
+                    chapters=list(pack_chapters),
+                    external_chapters=ext_list if pack_num == 1 else [],
+                    duplicate_count=pack_dup,
+                    cover=None,
+                    source_options=pack_opts,
+                    source_duplicates=pack_dups,
+                )
+                chosen_src = volume_sources.get(pack_key)
+                if chosen_src and chosen_src in vg.source_options:
+                    vg.select_source(chosen_src)
+                result.append(vg)
             continue
 
-        result.append(
-            VolumeGroup(
-                volume_key=vol_key,
-                display_name=format_volume_display(vol_key),
-                chapters=chosen_chapters,
-                external_chapters=ext_list,
-                duplicate_count=dup_count,
-                cover=cover,
-            )
+        source_options, source_duplicates = _build_per_source_options(
+            [], ch_map, sorted_ch_keys, chosen_chapters, dup_count
         )
+        vg = VolumeGroup(
+            volume_key=vol_key,
+            display_name=format_volume_display(vol_key),
+            chapters=list(chosen_chapters),
+            external_chapters=ext_list,
+            duplicate_count=dup_count,
+            cover=cover,
+            source_options=source_options,
+            source_duplicates=source_duplicates,
+        )
+        chosen_src = volume_sources.get(vol_key)
+        if chosen_src and chosen_src in vg.source_options:
+            vg.select_source(chosen_src)
+        result.append(vg)
 
     return result
 

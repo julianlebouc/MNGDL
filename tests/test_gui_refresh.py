@@ -12,9 +12,10 @@ from PIL import Image
 
 from mngdl.gui.app import MangaDownloaderApp
 from mngdl.gui.image_cache import ImageCache
-from mngdl.gui.widgets import clear_label_image, reset_scrollable_frame
+from mngdl.gui.widgets import VolumeCard, clear_label_image, reset_scrollable_frame
 from mngdl.models import AppSettings, ChapterInfo, MangaInfo
 from mngdl.sources.manager import LoadedSeriesData, SourceManager
+from mngdl.utils import group_chapters_by_volume
 
 
 def _png_bytes(color: str) -> bytes:
@@ -329,3 +330,209 @@ def test_app_search_and_manga_switch_refreshes_image_volumes_and_scroll(tmp_path
             _run_until(lambda: app._raw_chapters == chapters_b)
         finally:
             app._on_closing()
+
+
+def test_group_chapters_by_volume_per_source_options_and_bundle_vs_chapters() -> None:
+    chapters = [
+        # Vol 1: SushiScan native bundle + MangaDex individual chapters
+        ChapterInfo(
+            id="ss-vol1",
+            volume="1",
+            chapter="",
+            title="Tome 1",
+            language="fr",
+            pages=-1,
+            source_id="sushiscan",
+            scanlation_group="SushiScan",
+            is_volume_bundle=True,
+        ),
+        ChapterInfo(
+            id="md-ch1",
+            volume="1",
+            chapter="1",
+            title="Ch 1",
+            language="fr",
+            pages=20,
+            source_id="mangadex",
+            scanlation_group="Team A",
+        ),
+        ChapterInfo(
+            id="md-ch2",
+            volume="1",
+            chapter="2",
+            title="Ch 2",
+            language="fr",
+            pages=22,
+            source_id="mangadex",
+            scanlation_group="Team A",
+        ),
+        # Vol 2: MangasKai (2 ch) + MangaDex (1 ch)
+        ChapterInfo(
+            id="mk-ch3",
+            volume="2",
+            chapter="3",
+            title="Ch 3",
+            language="fr",
+            pages=18,
+            source_id="mangaskai",
+            scanlation_group="MangasKai",
+        ),
+        ChapterInfo(
+            id="mk-ch4",
+            volume="2",
+            chapter="4",
+            title="Ch 4",
+            language="fr",
+            pages=19,
+            source_id="mangaskai",
+            scanlation_group="MangasKai",
+        ),
+        ChapterInfo(
+            id="md-ch3",
+            volume="2",
+            chapter="3",
+            title="Ch 3",
+            language="fr",
+            pages=24,
+            source_id="mangadex",
+            scanlation_group="Team B",
+        ),
+        # Vol 3: single source only
+        ChapterInfo(
+            id="md-ch5",
+            volume="3",
+            chapter="5",
+            title="Ch 5",
+            language="fr",
+            pages=21,
+            source_id="mangadex",
+            scanlation_group="Team B",
+        ),
+    ]
+
+    vols = group_chapters_by_volume(chapters, preferred_lang="fr")
+    assert [v.volume_key for v in vols] == ["1", "2", "3"]
+
+    v1, v2, v3 = vols
+    assert v1.has_multiple_sources is True
+    assert set(v1.available_sources) == {"sushiscan", "mangadex"}
+    assert v1.selected_source == "auto"
+    assert [c.id for c in v1.chapters] == ["ss-vol1"]
+
+    v1.select_source("mangadex")
+    assert v1.selected_source == "mangadex"
+    assert [c.id for c in v1.chapters] == ["md-ch1", "md-ch2"]
+
+    v1.select_source("auto")
+    assert [c.id for c in v1.chapters] == ["ss-vol1"]
+
+    assert v2.has_multiple_sources is True
+    assert set(v2.available_sources) == {"mangaskai", "mangadex"}
+    v2.select_source("mangadex")
+    assert [c.id for c in v2.chapters] == ["md-ch3"]
+
+    assert v3.has_multiple_sources is False
+    assert v3.available_sources == ["mangadex"]
+
+    # Overrides passed into group_chapters_by_volume persist chosen sources
+    vols_overridden = group_chapters_by_volume(
+        chapters,
+        preferred_lang="fr",
+        volume_sources={"1": "mangadex", "2": "mangaskai"},
+    )
+    assert vols_overridden[0].selected_source == "mangadex"
+    assert [c.id for c in vols_overridden[0].chapters] == ["md-ch1", "md-ch2"]
+    assert vols_overridden[1].selected_source == "mangaskai"
+    assert [c.id for c in vols_overridden[1].chapters] == ["mk-ch3", "mk-ch4"]
+
+
+def test_volume_card_source_selector_updates_volume_and_details(tmp_path: Path) -> None:
+    chapters = [
+        ChapterInfo(
+            id="ss-vol1",
+            volume="1",
+            chapter="",
+            title="Tome 1",
+            language="fr",
+            pages=-1,
+            source_id="sushiscan",
+            scanlation_group="SushiScan",
+            is_volume_bundle=True,
+        ),
+        ChapterInfo(
+            id="md-ch1",
+            volume="1",
+            chapter="1",
+            title="Ch 1",
+            language="fr",
+            pages=20,
+            source_id="mangadex",
+            scanlation_group="Team A",
+        ),
+        ChapterInfo(
+            id="md-ch2",
+            volume="1",
+            chapter="2",
+            title="Ch 2",
+            language="fr",
+            pages=22,
+            source_id="mangadex",
+            scanlation_group="Team A",
+        ),
+        ChapterInfo(
+            id="md-ch3",
+            volume="2",
+            chapter="3",
+            title="Ch 3",
+            language="fr",
+            pages=18,
+            source_id="mangadex",
+            scanlation_group="Team A",
+        ),
+    ]
+    vols = group_chapters_by_volume(chapters, preferred_lang="fr")
+
+    root = ctk.CTk()
+    root.withdraw()
+    cache = ImageCache(MagicMock())
+    try:
+        changes: list[tuple[str, str]] = []
+        toggles: list[int] = []
+
+        card1 = VolumeCard(
+            root,
+            volume=vols[0],
+            already_exists=False,
+            image_cache=cache,
+            on_toggle=lambda: toggles.append(1),
+            on_source_change=lambda vk, sid: changes.append((vk, sid)),
+        )
+        card2 = VolumeCard(
+            root,
+            volume=vols[1],
+            already_exists=False,
+            image_cache=cache,
+            on_toggle=lambda: toggles.append(2),
+            on_source_change=lambda vk, sid: changes.append((vk, sid)),
+        )
+
+        # Card 1 has multiple sources -> dropdown present; Card 2 has 1 source -> no dropdown
+        assert card1.source_menu is not None
+        assert card2.source_menu is None
+
+        card1._toggle_details()  # expand chapter preview
+        assert card1.details_box is not None
+        assert "Tome 1" in card1.details_box.cget("text")
+
+        md_label = card1._source_id_to_label["mangadex"]  # noqa: SLF001
+        card1._on_source_selected(md_label)  # noqa: SLF001
+
+        assert vols[0].selected_source == "mangadex"
+        assert [c.id for c in vols[0].chapters] == ["md-ch1", "md-ch2"]
+        assert changes == [("1", "mangadex")]
+        assert "2 ch." in card1.info_label.cget("text")
+        assert "Ch. 1" in card1.details_box.cget("text")
+        assert len(toggles) == 1
+    finally:
+        cache.shutdown()
+        root.destroy()

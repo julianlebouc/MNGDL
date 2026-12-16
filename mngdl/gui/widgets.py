@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tkinter
-from typing import Callable
+from typing import Callable, Optional
 
 import customtkinter as ctk
 
@@ -212,6 +212,7 @@ class VolumeCard(ctk.CTkFrame):
         already_exists: bool,
         image_cache: ImageCache,
         on_toggle: Callable[[], None],
+        on_source_change: Optional[Callable[[str, str], None]] = None,
     ) -> None:
         super().__init__(
             master,
@@ -222,6 +223,7 @@ class VolumeCard(ctk.CTkFrame):
         )
         self.volume = volume
         self.on_toggle = on_toggle
+        self.on_source_change = on_source_change
         self._expanded = False
 
         can_download = volume.downloadable_count > 0
@@ -280,36 +282,63 @@ class VolumeCard(ctk.CTkFrame):
                 font=ctk.CTkFont(size=11, weight="bold"),
             ).grid(row=0, column=1, padx=(8, 0), sticky="e")
 
-        if can_download:
-            teams = sorted({ch.scanlation_group for ch in volume.chapters})
-            teams_str = ", ".join(teams[:2]) + (f" +{len(teams) - 2}" if len(teams) > 2 else "")
-            if len(volume.chapters) == 1 and volume.chapters[0].is_volume_bundle:
-                info_parts = [volume.chapter_range_label, f"Source: {teams_str}"]
-            else:
-                info_parts = [volume.chapter_range_label, f"{volume.downloadable_count} ch."]
-                if volume.has_estimated_pages:
-                    info_parts.append(f"~{volume.total_pages} pages")
-                info_parts.append(f"Source: {teams_str}")
-            info_text = "  •  ".join(info_parts)
-            if volume.duplicate_count:
-                dup_word = "duplicate" if volume.duplicate_count == 1 else "duplicates"
-                info_text += f"  ({volume.duplicate_count} {dup_word} filtered)"
-        else:
-            info_text = "External chapters only (MangaPlus / publisher), not hosted directly."
-
+        has_multi_sources = volume.has_multiple_sources
         self.info_label = ctk.CTkLabel(
             self,
-            text=info_text,
+            text=self._build_info_text(),
             anchor="w",
             justify="left",
-            wraplength=520,
+            wraplength=420 if has_multi_sources else 520,
             text_color=("#4b5563", "#94a3b8"),
             font=ctk.CTkFont(size=11),
         )
         self.info_label.grid(row=1, column=2, padx=(0, 8), pady=(0, 8), sticky="ew")
 
+        actions_frame = ctk.CTkFrame(self, fg_color="transparent")
+        actions_frame.grid(row=0, column=3, rowspan=2, padx=(4, 10), pady=8, sticky="e")
+
+        self._source_label_to_id: dict[str, str] = {}
+        self._source_id_to_label: dict[str, str] = {}
+        self.source_var: Optional[ctk.StringVar] = None
+        self.source_menu: Optional[ctk.CTkOptionMenu] = None
+
+        if has_multi_sources:
+            avail = volume.available_sources
+            auto_label = f"Auto ({len(avail)} sources)"
+            self._source_label_to_id[auto_label] = "auto"
+            self._source_id_to_label["auto"] = auto_label
+            option_labels = [auto_label]
+
+            for sid in avail:
+                chs = volume.source_options[sid]
+                if len(chs) == 1 and chs[0].is_volume_bundle:
+                    count_str = "vol."
+                else:
+                    count_str = f"{len(chs)} ch."
+                base_lbl = f"{_compact_source_name(sid)} ({count_str})"
+                lbl = base_lbl
+                if lbl in self._source_label_to_id:
+                    lbl = f"{base_lbl} [{sid}]"
+                self._source_label_to_id[lbl] = sid
+                self._source_id_to_label[sid] = lbl
+                option_labels.append(lbl)
+
+            initial_lbl = self._source_id_to_label.get(volume.selected_source, auto_label)
+            self.source_var = ctk.StringVar(value=initial_lbl)
+            self.source_menu = ctk.CTkOptionMenu(
+                actions_frame,
+                values=option_labels,
+                variable=self.source_var,
+                width=162,
+                height=26,
+                corner_radius=6,
+                font=ctk.CTkFont(size=11),
+                command=self._on_source_selected,
+            )
+            self.source_menu.pack(side="left", padx=(0, 6))
+
         self.detail_btn = ctk.CTkButton(
-            self,
+            actions_frame,
             text="Chapters ▾",
             width=92,
             height=26,
@@ -320,7 +349,7 @@ class VolumeCard(ctk.CTkFrame):
             font=ctk.CTkFont(size=11),
             command=self._toggle_details,
         )
-        self.detail_btn.grid(row=0, column=3, rowspan=2, padx=(4, 10), pady=8)
+        self.detail_btn.pack(side="left")
 
         self.details_box: ctk.CTkLabel | None = None
 
@@ -336,6 +365,44 @@ class VolumeCard(ctk.CTkFrame):
             )
         else:
             clear_label_image(self.cover_label, text="CBZ")
+
+    def _build_info_text(self) -> str:
+        volume = self.volume
+        if volume.downloadable_count <= 0:
+            return "External chapters only (MangaPlus / publisher), not hosted directly."
+
+        teams = sorted({ch.scanlation_group for ch in volume.chapters})
+        teams_str = ", ".join(teams[:2]) + (f" +{len(teams) - 2}" if len(teams) > 2 else "")
+        if volume.selected_source != "auto":
+            src_name = _compact_source_name(volume.selected_source)
+            if src_name.lower() not in teams_str.lower():
+                teams_str = f"{src_name} ({teams_str})"
+
+        if len(volume.chapters) == 1 and volume.chapters[0].is_volume_bundle:
+            info_parts = [volume.chapter_range_label, f"Source: {teams_str}"]
+        else:
+            info_parts = [volume.chapter_range_label, f"{volume.downloadable_count} ch."]
+            if volume.has_estimated_pages:
+                info_parts.append(f"~{volume.total_pages} pages")
+            info_parts.append(f"Source: {teams_str}")
+        info_text = "  •  ".join(info_parts)
+        if volume.duplicate_count:
+            dup_word = "duplicate" if volume.duplicate_count == 1 else "duplicates"
+            info_text += f"  ({volume.duplicate_count} {dup_word} filtered)"
+        return info_text
+
+    def _on_source_selected(self, label: str) -> None:
+        chosen_sid = self._source_label_to_id.get(label, "auto")
+        if chosen_sid == self.volume.selected_source:
+            return
+        self.volume.select_source(chosen_sid)
+        self.info_label.configure(text=self._build_info_text())
+        self.checkbox.configure(state="normal" if self.volume.downloadable_count > 0 else "disabled")
+        if self._expanded and self.details_box is not None:
+            self.details_box.configure(text=self._build_details_preview())
+        if self.on_source_change is not None:
+            self.on_source_change(self.volume.volume_key, chosen_sid)
+        self.on_toggle()
 
     def _set_cover(self, img: ctk.CTkImage) -> None:
         self.cover_label.configure(image=img, text="")
@@ -353,15 +420,7 @@ class VolumeCard(ctk.CTkFrame):
     def is_checked(self) -> bool:
         return bool(self.var.get()) and self.volume.downloadable_count > 0
 
-    def _toggle_details(self) -> None:
-        if self._expanded:
-            if self.details_box is not None:
-                self.details_box.destroy()
-                self.details_box = None
-            self._expanded = False
-            self.detail_btn.configure(text="Chapters ▾")
-            return
-
+    def _build_details_preview(self) -> str:
         lines: list[str] = []
         for ch in self.volume.chapters:
             pages_str = f"{ch.pages} p., " if ch.pages > 0 else ""
@@ -382,10 +441,20 @@ class VolumeCard(ctk.CTkFrame):
             extra = len(lines) - 35
             ch_word = "chapter" if extra == 1 else "chapters"
             preview += f"\n... and {extra} more {ch_word}"
+        return preview or "No chapters."
+
+    def _toggle_details(self) -> None:
+        if self._expanded:
+            if self.details_box is not None:
+                self.details_box.destroy()
+                self.details_box = None
+            self._expanded = False
+            self.detail_btn.configure(text="Chapters ▾")
+            return
 
         self.details_box = ctk.CTkLabel(
             self,
-            text=preview or "No chapters.",
+            text=self._build_details_preview(),
             anchor="w",
             justify="left",
             wraplength=600,

@@ -147,6 +147,24 @@ class VolumeGroup:
     external_chapters: list[ChapterInfo] = field(default_factory=list)
     duplicate_count: int = 0
     cover: Optional[VolumeCover] = None
+    source_options: dict[str, list[ChapterInfo]] = field(default_factory=dict)
+    source_duplicates: dict[str, int] = field(default_factory=dict)
+    selected_source: str = "auto"
+
+    @property
+    def available_sources(self) -> list[str]:
+        return [sid for sid in self.source_options if sid != "auto"]
+
+    @property
+    def has_multiple_sources(self) -> bool:
+        return len(self.available_sources) > 1
+
+    def select_source(self, source_id: str) -> None:
+        if source_id not in self.source_options:
+            return
+        self.selected_source = source_id
+        self.chapters = list(self.source_options[source_id])
+        self.duplicate_count = self.source_duplicates.get(source_id, 0)
 
     @property
     def downloadable_count(self) -> int:

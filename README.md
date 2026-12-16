@@ -4,6 +4,10 @@ Lightweight desktop application (Python + CustomTkinter) for searching manga acr
 
 ## Features
 
+- **3-Tab Workspace**:
+  - **Home**: Paginated popular manga discovery (`18` titles per page with dynamic scroll loading) synced with your chosen manga language.
+  - **Library**: Local `.cbz` collection explorer — scan your manga folder, inspect `ComicInfo.xml` metadata, and spot missing volumes at a glance.
+  - **Downloader**: On-demand multi-source search & volume downloader with automatic volume mapping and `.cbz` export.
 - **English Interface, Any Manga Language**: The application UI is in English while allowing you to freely select your preferred **manga language** (`en`, `fr`, `es`, `es-la`, `de`, `it`, `pt-br`, `ja`, `ko`, `zh`, `pl`, `ru`).
 - **All Combined (Auto)**: Queries all sources compatible with the selected manga language in parallel, merges matching titles across sources, and **combines their chapters/volumes into a single unified volume list**:
   - **English (`en`)**: **MangaDex**, **WeebCentral (EN)**, **MangaKatana (EN)**, **MangaPill (EN)**, **FlameComics (EN)**, **TCBScans (EN)**.

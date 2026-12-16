@@ -21,9 +21,12 @@ from ..utils import (
     SUPPORTED_LANGUAGES,
     format_volume_filename,
     group_chapters_by_volume,
+    normalize_title_key,
     sanitize_filename,
 )
+from .home_tab import HomeTab
 from .image_cache import ImageCache
+from .library_tab import LibraryTab
 from .widgets import MangaResultCard, VolumeCard
 
 _CHUNK_CHOICES: list[tuple[int, str]] = [
@@ -34,8 +37,8 @@ _CHUNK_CHOICES: list[tuple[int, str]] = [
 ]
 
 _TAB_DEFINITIONS: list[tuple[str, str]] = [
-    ("tab1", "Tab 1"),
-    ("tab2", "Tab 2"),
+    ("home", "Home"),
+    ("library", "Library"),
     ("downloader", "Downloader"),
 ]
 
@@ -68,10 +71,9 @@ class MangaDownloaderApp(ctk.CTk):
         self.image_cache = ImageCache(self.source_manager)
 
         # Navigation & lazy-load state
-        self._active_tab: str = "tab1"
+        self._active_tab: str = "home"
         self._tab_buttons: dict[str, ctk.CTkButton] = {}
         self._tab_frames: dict[str, ctk.CTkFrame] = {}
-        self._downloader_initialized: bool = False
         self._logs_visible: bool = False
 
         # Current selection state
@@ -95,7 +97,7 @@ class MangaDownloaderApp(ctk.CTk):
 
         self._build_ui()
         self.protocol("WM_DELETE_WINDOW", self._on_closing)
-        self._switch_tab("tab1")
+        self._switch_tab("home")
 
     # ------------------------------------------------------------------
     # UI Construction — App Shell & 3 Tabs
@@ -112,13 +114,33 @@ class MangaDownloaderApp(ctk.CTk):
         self.content_host.grid_columnconfigure(0, weight=1)
         self.content_host.grid_rowconfigure(0, weight=1)
 
-        # Tab 1 & Tab 2: Clean empty placeholders
-        for tab_id in ("tab1", "tab2"):
-            empty_frame = ctk.CTkFrame(self.content_host, fg_color="transparent", corner_radius=0)
-            empty_frame.grid(row=0, column=0, sticky="nsew")
-            self._tab_frames[tab_id] = empty_frame
+        # Tab 1: Home (Popular Manga Discovery)
+        self.home_tab = HomeTab(
+            self.content_host,
+            mangadex_client=self.source_manager.mangadex_client,
+            image_cache=self.image_cache,
+            initial_language=self.settings.language,
+            initial_allow_suggestive=self.settings.allow_suggestive,
+            on_open_manga=self._open_popular_in_downloader,
+            on_language_sync=self._sync_lang_from_home,
+            on_safe_sync=self._sync_safe_from_home,
+        )
+        self.home_tab.grid(row=0, column=0, sticky="nsew")
+        self._tab_frames["home"] = self.home_tab
 
-        # Tab 3: Downloader (current program page)
+        # Tab 2: Library (Local CBZ Explorer)
+        self.library_tab = LibraryTab(
+            self.content_host,
+            initial_dir=self.settings.library_dir or self.settings.output_dir,
+            anilist_client=self.source_manager.anilist_client,
+            mangadex_client=self.source_manager.mangadex_client,
+            on_dir_changed=self._on_library_dir_changed,
+            on_search_in_downloader=self._search_from_library,
+        )
+        self.library_tab.grid(row=0, column=0, sticky="nsew")
+        self._tab_frames["library"] = self.library_tab
+
+        # Tab 3: Downloader (Search & Volume Download)
         dl_frame = ctk.CTkFrame(self.content_host, fg_color="transparent", corner_radius=0)
         dl_frame.grid(row=0, column=0, sticky="nsew")
         self._tab_frames["downloader"] = dl_frame
@@ -215,10 +237,10 @@ class MangaDownloaderApp(ctk.CTk):
                     text_color=("#4b5563", "#9ca3af"),
                 )
 
-        # Lazy-load initial popular manga only when Tab 3 is opened for the first time
-        if tab_id == "downloader" and not self._downloader_initialized:
-            self._downloader_initialized = True
-            self.after(60, self._run_search)
+        if tab_id == "home":
+            self.after(40, self.home_tab.ensure_loaded)
+        elif tab_id == "library":
+            self.after(40, self.library_tab.ensure_scanned)
 
     # ------------------------------------------------------------------
     # Tab 3: Downloader Workspace
@@ -356,7 +378,7 @@ class MangaDownloaderApp(ctk.CTk):
 
         self.search_status_label = ctk.CTkLabel(
             top_bar,
-            text="Popular Manga",
+            text="Search Manga",
             anchor="w",
             font=ctk.CTkFont(size=13, weight="bold"),
         )
@@ -365,6 +387,8 @@ class MangaDownloaderApp(ctk.CTk):
         self.results_scroll = ctk.CTkScrollableFrame(left, corner_radius=8, fg_color="transparent")
         self.results_scroll.grid(row=1, column=0, padx=8, pady=(0, 8), sticky="nsew")
         self.results_scroll.grid_columnconfigure(0, weight=1)
+
+        self._show_empty_search_prompt()
 
     def _build_manga_panel(self, parent: ctk.CTkFrame) -> None:
         right = ctk.CTkFrame(
@@ -700,12 +724,16 @@ class MangaDownloaderApp(ctk.CTk):
     def _on_source_changed(self, _label: str) -> None:
         self.settings.source_id = self._current_source_id()
         save_settings(self.settings)
-        self._run_search()
+        if self.search_entry.get().strip():
+            self._run_search()
 
     def _on_language_changed(self, _label: str) -> None:
-        self.settings.language = self._current_lang_code()
+        lang = self._current_lang_code()
+        self.settings.language = lang
         save_settings(self.settings)
-        self._run_search()
+        self.home_tab.set_filters(lang, self.settings.allow_suggestive)
+        if self.search_entry.get().strip():
+            self._run_search()
         if self._selected_manga is not None and self._selected_manga.source_id in ("mangadex", "combined"):
             self._select_manga(self._selected_manga, force=True)
 
@@ -714,9 +742,75 @@ class MangaDownloaderApp(ctk.CTk):
         save_settings(self.settings)
 
     def _on_safe_changed(self) -> None:
-        self.settings.allow_suggestive = not bool(self.safe_var.get())
+        allow = not bool(self.safe_var.get())
+        self.settings.allow_suggestive = allow
         save_settings(self.settings)
-        self._run_search()
+        self.home_tab.set_filters(self.settings.language, allow)
+        if self.search_entry.get().strip():
+            self._run_search()
+
+    def _sync_lang_from_home(self, lang_code: str) -> None:
+        self.settings.language = lang_code
+        save_settings(self.settings)
+        self.lang_var.set(LANGUAGE_LABELS.get(lang_code, SUPPORTED_LANGUAGES[0][1]))
+        if self.search_entry.get().strip():
+            self._run_search()
+        if self._selected_manga is not None and self._selected_manga.source_id in ("mangadex", "combined"):
+            self._select_manga(self._selected_manga, force=True)
+
+    def _sync_safe_from_home(self, allow_suggestive: bool) -> None:
+        self.settings.allow_suggestive = allow_suggestive
+        save_settings(self.settings)
+        self.safe_var.set(not allow_suggestive)
+        if self.search_entry.get().strip():
+            self._run_search()
+
+    def _on_library_dir_changed(self, path_str: str) -> None:
+        self.settings.library_dir = path_str
+        save_settings(self.settings)
+
+    def _open_popular_in_downloader(self, manga: MangaInfo) -> None:
+        lang = self._current_lang_code()
+        title = manga.preferred_title(lang)
+        self._switch_tab("downloader")
+
+        self.search_entry.delete(0, "end")
+        self.search_entry.insert(0, title)
+
+        # Wrap in combined MangaInfo when in auto mode so all compatible sources are aggregated
+        target = manga
+        if self._current_source_id() == "auto" and manga.source_id != "combined":
+            key = normalize_title_key(title) or manga.id
+            target = MangaInfo(
+                id=f"combined:{key}",
+                title=title,
+                source_id="combined",
+                source_url=manga.source_url,
+                alt_titles=dict(manga.alt_titles),
+                descriptions=dict(manga.descriptions),
+                authors=list(manga.authors),
+                artists=list(manga.artists),
+                tags=list(manga.tags),
+                status=manga.status,
+                year=manga.year,
+                content_rating=manga.content_rating,
+                cover_filename=manga.cover_filename,
+                direct_cover_url=manga.direct_cover_url,
+                cover_source_id="mangadex",
+                available_languages=list(manga.available_languages),
+                anilist_id=manga.anilist_id,
+                last_volume=manga.last_volume,
+                merged_sources=[manga],
+            )
+
+        self._on_search_complete(self._search_token, title, lang, [target], [], None)
+        self._select_manga(target, force=True)
+
+    def _search_from_library(self, title: str) -> None:
+        self._switch_tab("downloader")
+        self.search_entry.delete(0, "end")
+        self.search_entry.insert(0, title)
+        self._run_search(force=True)
 
     def _on_chunk_changed(self, _label: str) -> None:
         self.settings.chunk_uncategorized = self._current_chunk_size()
@@ -751,10 +845,30 @@ class MangaDownloaderApp(ctk.CTk):
             messagebox.showerror("Error", f"Unable to open folder: {exc}")
 
     # ------------------------------------------------------------------
-    # Search
+    # Search (Downloader Tab — strictly on-demand, no auto Popular flood)
     # ------------------------------------------------------------------
+    def _show_empty_search_prompt(self) -> None:
+        for child in self.results_scroll.winfo_children():
+            child.destroy()
+        self._result_cards.clear()
+        self._search_results = []
+        self._last_search_key = None
+        self.search_status_label.configure(text="Search Manga")
+        ctk.CTkLabel(
+            self.results_scroll,
+            text="Type a manga title above to search across sources.\n\nBrowse popular titles on the Home tab.",
+            wraplength=280,
+            text_color=_TEXT_MUTED,
+        ).grid(row=0, column=0, padx=12, pady=28)
+
     def _run_search(self, force: bool = False) -> None:
         query = self.search_entry.get().strip()
+        if not query:
+            self._search_token += 1
+            self.search_btn.configure(state="normal")
+            self._show_empty_search_prompt()
+            return
+
         lang = self._current_lang_code()
         source_id = self._current_source_id()
         allow_suggestive = not bool(self.safe_var.get())
@@ -816,8 +930,7 @@ class MangaDownloaderApp(ctk.CTk):
             return
 
         self._search_results = results
-        label = f"Results ({len(results)})" if query else f"Popular in {lang.upper()} ({len(results)})"
-        self.search_status_label.configure(text=label)
+        self.search_status_label.configure(text=f"Results ({len(results)})")
 
         if not results:
             ctk.CTkLabel(
@@ -1145,10 +1258,13 @@ class MangaDownloaderApp(ctk.CTk):
             self.progress_label.configure(text=f"Done: {completed}/{total} {vol_word} saved as .cbz!")
         self._render_volume_cards()
         self._update_download_button()
+        if completed > 0:
+            self.library_tab._scanned_once = False  # Mark library for refresh next time user visits Library tab
 
     def _on_closing(self) -> None:
         if self._cancel_event is not None:
             self._cancel_event.set()
         self._save_option_prefs()
+        self.library_tab.shutdown()
         self.image_cache.shutdown()
         self.destroy()

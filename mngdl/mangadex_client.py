@@ -44,6 +44,7 @@ class MangaDexClient:
         self._mapping_lookup_cache: dict[
             str, tuple[float, tuple[dict[str, str], dict[str, list[VolumeCover]], Optional[MangaInfo]]]
         ] = {}
+        self._popular_cache: dict[tuple[str, bool, int, int], tuple[float, tuple[list[MangaInfo], bool]]] = {}
 
     def _throttle(self) -> None:
         with self._rate_lock:
@@ -159,6 +160,7 @@ class MangaDexClient:
         allow_suggestive: bool = True,
         limit: int = 24,
         include_erotica: bool = False,
+        offset: int = 0,
     ) -> list[MangaInfo]:
         """Search manga titles on MangaDex safely."""
         params: list[tuple[str, Any]] = [
@@ -168,6 +170,8 @@ class MangaDexClient:
             ("includes[]", "artist"),
             ("contentRating[]", "safe"),
         ]
+        if offset > 0:
+            params.append(("offset", offset))
         if allow_suggestive:
             params.append(("contentRating[]", "suggestive"))
         if include_erotica:
@@ -185,6 +189,46 @@ class MangaDexClient:
 
         payload = self._get_json("/manga", params=params)
         return [self._parse_manga(item) for item in payload.get("data") or []]
+
+    def get_popular_page(
+        self,
+        language: str = "en",
+        allow_suggestive: bool = True,
+        limit: int = 18,
+        offset: int = 0,
+    ) -> tuple[list[MangaInfo], bool]:
+        """Fetch a single paginated slice of popular manga from MangaDex, returning (items, has_more)."""
+        safe_limit = max(1, min(limit, 50))
+        safe_offset = max(0, offset)
+        cache_key = (language, allow_suggestive, safe_limit, safe_offset)
+        now = time.monotonic()
+        with self._cache_lock:
+            cached = self._popular_cache.get(cache_key)
+            if cached and (now - cached[0]) < self._cache_ttl:
+                items, has_more = cached[1]
+                return list(items), has_more
+
+        params: list[tuple[str, Any]] = [
+            ("limit", safe_limit),
+            ("offset", safe_offset),
+            ("includes[]", "cover_art"),
+            ("includes[]", "author"),
+            ("includes[]", "artist"),
+            ("contentRating[]", "safe"),
+            ("order[followedCount]", "desc"),
+        ]
+        if allow_suggestive:
+            params.append(("contentRating[]", "suggestive"))
+        if language and language != "all":
+            params.append(("availableTranslatedLanguage[]", language))
+
+        payload = self._get_json("/manga", params=params)
+        items = [self._parse_manga(item) for item in payload.get("data") or []]
+        total = int(payload.get("total") or 0)
+        has_more = (safe_offset + len(items)) < total and len(items) > 0
+        with self._cache_lock:
+            self._popular_cache[cache_key] = (time.monotonic(), (list(items), has_more))
+        return items, has_more
 
     def get_manga_feed(
         self,

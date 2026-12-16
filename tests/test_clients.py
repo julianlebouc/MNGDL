@@ -156,3 +156,27 @@ def test_mangadex_mapping_and_covers_are_cached() -> None:
     assert m1 == {"1": "1"} and m2 == {"1": "1"}
     assert list(c1.keys()) == ["1"] and list(c2.keys()) == ["1"]
     assert session.get.call_count == 2
+
+
+def test_mangadex_get_popular_page_pagination_and_cache() -> None:
+    session = MagicMock()
+    session.headers = {}
+    pop_payload = {
+        "total": 40,
+        "data": [
+            {
+                "id": "m-1",
+                "attributes": {"title": {"en": "Popular One"}, "availableTranslatedLanguages": ["en"]},
+                "relationships": [],
+            }
+        ],
+    }
+    session.get.return_value = _mock_response(200, pop_payload)
+
+    client = MangaDexClient(session=session, min_request_interval=0.0)
+    items1, has_more1 = client.get_popular_page(language="en", allow_suggestive=True, limit=18, offset=0)
+    items2, has_more2 = client.get_popular_page(language="en", allow_suggestive=True, limit=18, offset=0)
+
+    assert len(items1) == 1 and items1[0].title == "Popular One"
+    assert has_more1 is True and has_more2 is True and items2[0].id == "m-1"
+    assert session.get.call_count == 1

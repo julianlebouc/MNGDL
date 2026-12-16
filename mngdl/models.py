@@ -174,6 +174,7 @@ class AppSettings:
     """Persistent user preferences."""
 
     output_dir: str = ""
+    library_dir: str = ""
     language: str = "en"
     source_id: str = "auto"
     quality: str = "data"  # "data" or "data-saver"

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 
-from mngdl.models import AniListMetadata, ChapterInfo, MangaInfo, VolumeCover
+from mngdl.models import AniListMetadata, AppSettings, ChapterInfo, MangaInfo, VolumeCover
 from mngdl.utils import (
+    LANGUAGE_LABELS,
     build_comic_info_xml,
     detect_image_extension,
+    format_volume_display,
     format_volume_filename,
     group_chapters_by_volume,
     natural_number_key,
@@ -30,9 +32,18 @@ def test_natural_number_key_order() -> None:
 
 
 def test_format_volume_filename() -> None:
-    assert format_volume_filename("Berserk", "1") == "Berserk - Tome 01.cbz"
-    assert format_volume_filename("Berserk", "12") == "Berserk - Tome 12.cbz"
-    assert format_volume_filename("Berserk", "") == "Berserk - Hors-tome.cbz"
+    assert format_volume_display("1") == "Volume 1"
+    assert format_volume_display("") == "Uncategorized (No Volume)"
+    assert format_volume_display("Pack 01") == "Uncategorized — Pack 01"
+    assert format_volume_filename("Berserk", "1") == "Berserk - Volume 01.cbz"
+    assert format_volume_filename("Berserk", "12") == "Berserk - Volume 12.cbz"
+    assert format_volume_filename("Berserk", "") == "Berserk - Uncategorized.cbz"
+
+
+def test_default_settings_and_manga_languages() -> None:
+    settings = AppSettings()
+    assert settings.language == "en"
+    assert {"en", "fr", "es", "de", "ja"}.issubset(set(LANGUAGE_LABELS.keys()))
 
 
 def test_detect_image_extension_magic_bytes() -> None:

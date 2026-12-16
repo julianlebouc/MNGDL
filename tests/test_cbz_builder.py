@@ -34,7 +34,7 @@ def test_build_volume_cbz_creates_valid_archive(tmp_path: Path) -> None:
     manga = MangaInfo(id="m1", title="Test Series", authors=["Auteur X"], year=2021)
     volume = VolumeGroup(
         volume_key="1",
-        display_name="Tome 1",
+        display_name="Volume 1",
         chapters=[
             ChapterInfo(id="c1", volume="1", chapter="1", title="One", language="fr", pages=2, scanlation_group="TeamFR"),
             ChapterInfo(id="c2", volume="1", chapter="2", title="Two", language="fr", pages=1, scanlation_group="TeamFR"),
@@ -54,7 +54,7 @@ def test_build_volume_cbz_creates_valid_archive(tmp_path: Path) -> None:
     )
 
     assert cbz_path.exists()
-    assert cbz_path.name == "Test Series - Tome 01.cbz"
+    assert cbz_path.name == "Test Series - Volume 01.cbz"
     assert not cbz_path.with_suffix(".cbz.part").exists()
 
     with zipfile.ZipFile(cbz_path, "r") as zf:
@@ -75,7 +75,7 @@ def test_build_volume_cbz_cancellation_cleans_part_file(tmp_path: Path) -> None:
     manga = MangaInfo(id="m1", title="Cancelled Series")
     volume = VolumeGroup(
         volume_key="1",
-        display_name="Tome 1",
+        display_name="Volume 1",
         chapters=[ChapterInfo(id="c1", volume="1", chapter="1", title="One", language="fr", pages=1)],
     )
 

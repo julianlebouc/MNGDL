@@ -138,7 +138,7 @@ class VolumeGroup:
     """A logical volume grouping chapters to be concatenated into one CBZ."""
 
     volume_key: str  # e.g. "1", "2", or "" for uncategorized chapters
-    display_name: str  # e.g. "Tome 1" or "Hors-tome (chapitres sans volume)"
+    display_name: str  # e.g. "Volume 1" or "Uncategorized (No Volume)"
     chapters: list[ChapterInfo] = field(default_factory=list)
     external_chapters: list[ChapterInfo] = field(default_factory=list)
     duplicate_count: int = 0
@@ -160,9 +160,9 @@ class VolumeGroup:
     @property
     def chapter_range_label(self) -> str:
         if not self.chapters:
-            return "Aucun chapitre téléchargeable"
+            return "No downloadable chapters"
         if len(self.chapters) == 1 and self.chapters[0].is_volume_bundle:
-            return "Volume complet (source)"
+            return "Full volume (source)"
         nums = [c.chapter or "One-shot" for c in self.chapters]
         if len(nums) == 1:
             return f"Ch. {nums[0]}"
@@ -174,12 +174,12 @@ class AppSettings:
     """Persistent user preferences."""
 
     output_dir: str = ""
-    language: str = "fr"
+    language: str = "en"
     source_id: str = "auto"
     quality: str = "data"  # "data" or "data-saver"
     include_cover: bool = True
     allow_suggestive: bool = True
     use_anilist: bool = True
     preferred_group: str = ""
-    chunk_uncategorized: int = 0  # 0 = single Hors-tome, or N chapters per pack
+    chunk_uncategorized: int = 0  # 0 = single Uncategorized group, or N chapters per pack
     appearance_mode: str = "Dark"

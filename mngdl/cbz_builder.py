@@ -43,7 +43,7 @@ def build_volume_cbz(
 ) -> Path:
     """Download all chapters (or native volume bundle) of a VolumeGroup and write a validated CBZ."""
     if not volume.chapters:
-        raise SourceError(f"Le {volume.display_name} ne contient aucun chapitre téléchargeable.")
+        raise SourceError(f"{volume.display_name} has no downloadable chapters.")
 
     series_title = manga.preferred_title(language)
     series_dir = output_dir / sanitize_filename(series_title)
@@ -66,7 +66,7 @@ def build_volume_cbz(
 
     def _check_cancel() -> None:
         if cancel_event is not None and cancel_event.is_set():
-            raise DownloadCancelled("Téléchargement annulé par l'utilisateur.")
+            raise DownloadCancelled("Download cancelled by user.")
 
     estimated_pages = max(volume.total_pages, len(volume.chapters))
     processed_pages = 0
@@ -85,7 +85,7 @@ def build_volume_cbz(
                 _check_cancel()
                 cover_url = volume.cover.url if volume.cover else manga.cover_full_url
                 if cover_url:
-                    _notify(f"{volume.display_name} — Téléchargement de la couverture...")
+                    _notify(f"{volume.display_name} — Downloading cover...")
                     try:
                         cov_source = (
                             "mangadex"
@@ -129,7 +129,7 @@ def build_volume_cbz(
                         ext = detect_image_extension(img_bytes)
                         if not ext:
                             raise SourceError(
-                                f"Image invalide ou corrompue détectée ({ch_label}, page {idx + 1})."
+                                f"Invalid or corrupted image detected ({ch_label}, page {idx + 1})."
                             )
                         page_results[idx] = (img_bytes, ext)
                         processed_pages += 1
@@ -154,7 +154,7 @@ def build_volume_cbz(
             zf.writestr("ComicInfo.xml", xml_bytes, compress_type=zipfile.ZIP_DEFLATED)
 
         os.replace(part_path, final_path)
-        _notify(f"{volume.display_name} terminé ({final_path.name})")
+        _notify(f"{volume.display_name} completed ({final_path.name})")
         return final_path
 
     except Exception:

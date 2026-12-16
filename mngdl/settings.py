@@ -10,7 +10,7 @@ from .models import AppSettings
 
 
 def default_output_dir() -> Path:
-    return Path.home() / "Downloads" / "Mangas"
+    return Path.home() / "Downloads" / "Manga"
 
 
 def config_path() -> Path:

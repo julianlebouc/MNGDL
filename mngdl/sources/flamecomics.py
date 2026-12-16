@@ -34,12 +34,12 @@ class FlameComicsSource(BaseMangaSource):
     def _extract_page_props(html: str) -> dict[str, Any]:
         match = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, flags=re.DOTALL)
         if not match:
-            raise SourceError("Données Next.js introuvables sur FlameComics.")
+            raise SourceError("Next.js data not found on FlameComics.")
         try:
             data = json.loads(match.group(1))
             return (data.get("props") or {}).get("pageProps") or {}
         except ValueError as exc:
-            raise SourceError(f"JSON Next.js invalide sur FlameComics: {exc}") from exc
+            raise SourceError(f"Invalid Next.js JSON on FlameComics: {exc}") from exc
 
     def _get_catalog(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -152,7 +152,7 @@ class FlameComicsSource(BaseMangaSource):
         images = ch_obj.get("images") or {}
 
         if not series_id or not token or not isinstance(images, dict):
-            raise SourceError(f"Aucune image trouvée sur FlameComics pour {chapter.id}.")
+            raise SourceError(f"No images found on FlameComics for {chapter.id}.")
 
         def _sort_key(k: str) -> tuple[int, str]:
             return (int(k), "") if k.isdigit() else (999999, k)
@@ -165,5 +165,5 @@ class FlameComicsSource(BaseMangaSource):
                 urls.append(f"{FLAME_CDN}/{series_id}/{token}/{quote(str(fname))}")
 
         if not urls:
-            raise SourceError(f"Liste d'images vide sur FlameComics pour {chapter.id}.")
+            raise SourceError(f"Empty image list on FlameComics for {chapter.id}.")
         return urls

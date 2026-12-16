@@ -11,7 +11,7 @@ class SushiScanSource(MangaStreamSource):
     """French manga source hosting full Volumes and Chapters via standard HTML + ts_reader."""
 
     source_id = "sushiscan"
-    display_name = "SushiScan (VF)"
+    display_name = "SushiScan (FR)"
     base_url = SUSHISCAN_BASE
     catalog_path = "/catalogue/"
     series_url_substring = "/catalogue/"

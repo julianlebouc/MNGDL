@@ -11,6 +11,6 @@ class PantheonScanSource(MadaraSource):
     """French Madara manga/manhwa catalog on pantheon-scan.com."""
 
     source_id = "pantheonscan"
-    display_name = "Pantheon-Scan (VF)"
+    display_name = "Pantheon-Scan (FR)"
     base_url = PANTHEONSCAN_BASE
     group_name = "Pantheon-Scan"

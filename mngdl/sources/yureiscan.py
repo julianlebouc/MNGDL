@@ -20,7 +20,7 @@ class YureiScanSource(BaseMangaSource):
     """French manga catalog on yurei-scan.fr."""
 
     source_id = "yureiscan"
-    display_name = "YureiScan (VF)"
+    display_name = "YureiScan (FR)"
     supported_languages = ("fr",)
 
     def search(
@@ -131,7 +131,7 @@ class YureiScanSource(BaseMangaSource):
                     id=href,
                     volume=vol_num,
                     chapter=ch_num,
-                    title=label or f"Chapitre {ch_num}",
+                    title=label or f"Chapter {ch_num}",
                     language="fr",
                     pages=-1,
                     source_id=self.source_id,
@@ -158,5 +158,5 @@ class YureiScanSource(BaseMangaSource):
             ]
         urls = self._normalize_https_urls(YUREI_BASE, raw_imgs)
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur YureiScan pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on YureiScan for {chapter.title or chapter.id}.")
         return urls

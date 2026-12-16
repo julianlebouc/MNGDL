@@ -33,7 +33,7 @@ class AstralMangaSource(BaseMangaSource):
     """French manga/manhwa source on astral-manga.fr powered by JSON API + Next.js RSC."""
 
     source_id = "astralmanga"
-    display_name = "AstralManga (VF)"
+    display_name = "AstralManga (FR)"
     supported_languages = ("fr",)
 
     def search(
@@ -118,7 +118,7 @@ class AstralMangaSource(BaseMangaSource):
             order_id = ch.get("orderId")
             ch_num = normalize_chapter_number(str(order_id)) if order_id is not None else ""
             ch_name = str(ch.get("name") or "").strip()
-            label = f"Chapitre {ch_num}" + (f" — {ch_name}" if ch_name else "")
+            label = f"Chapter {ch_num}" + (f" — {ch_name}" if ch_name else "")
 
             chapters.append(
                 ChapterInfo(
@@ -163,5 +163,5 @@ class AstralMangaSource(BaseMangaSource):
                 urls.append(resolved)
 
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur AstralManga pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on AstralManga for {chapter.title or chapter.id}.")
         return urls

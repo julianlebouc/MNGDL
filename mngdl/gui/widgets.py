@@ -45,7 +45,7 @@ _SOURCE_BADGE_COLORS: dict[str, tuple[str, str]] = {
 
 def _compact_source_name(source_id: str) -> str:
     label = SOURCE_LABELS.get(source_id, source_id)
-    for suffix in (" (VF)", " (EN)", " (Multilingue)"):
+    for suffix in (" (FR)", " (EN)", " (Multilingual)"):
         if label.endswith(suffix):
             return label[: -len(suffix)]
     return label
@@ -125,7 +125,7 @@ class MangaResultCard(ctk.CTkFrame):
         if manga.source_id == "combined" and manga.merged_sources:
             unique_sids = list(dict.fromkeys(s.source_id for s in manga.merged_sources))
             names = [_compact_source_name(sid) for sid in unique_sids[:3]]
-            src_name = f"{len(unique_sids)} sources : " + ", ".join(names)
+            src_name = f"{len(unique_sids)} sources: " + ", ".join(names)
             if len(unique_sids) > 3:
                 src_name += f" +{len(unique_sids) - 3}"
         else:
@@ -239,9 +239,9 @@ class VolumeCard(ctk.CTkFrame):
 
         badges: list[str] = []
         if already_exists:
-            badges.append("✓ Déjà sur disque")
+            badges.append("✓ On disk")
         if volume.external_chapters:
-            badges.append(f"⚠ {len(volume.external_chapters)} externe(s)")
+            badges.append(f"⚠ {len(volume.external_chapters)} external")
         if badges:
             badge_color = (
                 ("#15803d", "#4ade80")
@@ -261,15 +261,16 @@ class VolumeCard(ctk.CTkFrame):
             if len(volume.chapters) == 1 and volume.chapters[0].is_volume_bundle:
                 info_parts = [volume.chapter_range_label, f"Source: {teams_str}"]
             else:
-                info_parts = [volume.chapter_range_label, f"{volume.downloadable_count} chap."]
+                info_parts = [volume.chapter_range_label, f"{volume.downloadable_count} ch."]
                 if volume.has_estimated_pages:
                     info_parts.append(f"~{volume.total_pages} pages")
                 info_parts.append(f"Source: {teams_str}")
             info_text = "  •  ".join(info_parts)
             if volume.duplicate_count:
-                info_text += f"  ({volume.duplicate_count} doublon(s) filtré(s))"
+                dup_word = "duplicate" if volume.duplicate_count == 1 else "duplicates"
+                info_text += f"  ({volume.duplicate_count} {dup_word} filtered)"
         else:
-            info_text = "Chapitres uniquement via lien externe (MangaPlus / éditeur), non hébergés directement."
+            info_text = "External chapters only (MangaPlus / publisher), not hosted directly."
 
         self.info_label = ctk.CTkLabel(
             self,
@@ -284,8 +285,8 @@ class VolumeCard(ctk.CTkFrame):
 
         self.detail_btn = ctk.CTkButton(
             self,
-            text="Contenu ▾",
-            width=88,
+            text="Chapters ▾",
+            width=92,
             height=26,
             fg_color="transparent",
             border_width=1,
@@ -329,7 +330,7 @@ class VolumeCard(ctk.CTkFrame):
                 self.details_box.destroy()
                 self.details_box = None
             self._expanded = False
-            self.detail_btn.configure(text="Contenu ▾")
+            self.detail_btn.configure(text="Chapters ▾")
             return
 
         lines: list[str] = []
@@ -345,15 +346,17 @@ class VolumeCard(ctk.CTkFrame):
                 t = f" — {ch.title}" if ch.title and ch.title.lower() != f"chapter {ch.chapter}" else ""
                 lines.append(f"• Ch. {ch.chapter or 'One-shot'}{t} ({pages_str}{grp})")
         for ch in self.volume.external_chapters:
-            lines.append(f"• [Externe] Ch. {ch.chapter or 'One-shot'} ({ch.scanlation_group}) → {ch.external_url}")
+            lines.append(f"• [External] Ch. {ch.chapter or 'One-shot'} ({ch.scanlation_group}) → {ch.external_url}")
 
         preview = "\n".join(lines[:35])
         if len(lines) > 35:
-            preview += f"\n... et {len(lines) - 35} autre(s) chapitre(s)"
+            extra = len(lines) - 35
+            ch_word = "chapter" if extra == 1 else "chapters"
+            preview += f"\n... and {extra} more {ch_word}"
 
         self.details_box = ctk.CTkLabel(
             self,
-            text=preview or "Aucun chapitre.",
+            text=preview or "No chapters.",
             anchor="w",
             justify="left",
             wraplength=600,
@@ -362,4 +365,4 @@ class VolumeCard(ctk.CTkFrame):
         )
         self.details_box.grid(row=2, column=1, columnspan=3, padx=(0, 10), pady=(0, 10), sticky="ew")
         self._expanded = True
-        self.detail_btn.configure(text="Contenu ▴")
+        self.detail_btn.configure(text="Chapters ▴")

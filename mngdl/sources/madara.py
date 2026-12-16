@@ -144,11 +144,11 @@ class MadaraSource(BaseMangaSource):
                     id=href,
                     volume=vol_num,
                     chapter=ch_num,
-                    title=label or (f"Volume {vol_num}" if is_bundle else f"Chapitre {ch_num}"),
+                    title=label or (f"Volume {vol_num}" if is_bundle else f"Chapter {ch_num}"),
                     language="fr",
                     pages=-1,
                     source_id=self.source_id,
-                    scanlation_group=f"{group_label} (Tome)" if is_bundle else group_label,
+                    scanlation_group=f"{group_label} (Volume)" if is_bundle else group_label,
                     referer=series_url,
                     is_volume_bundle=is_bundle,
                 )
@@ -165,5 +165,5 @@ class MadaraSource(BaseMangaSource):
         ]
         urls = self._normalize_https_urls(self.base_url, raw_imgs)
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur {self.display_name} pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on {self.display_name} for {chapter.title or chapter.id}.")
         return urls

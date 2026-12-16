@@ -29,7 +29,7 @@ class PizzaReaderSource(BaseMangaSource):
     def _get_api_json(self, path: str) -> dict[str, Any]:
         data = self._get_json(f"{self.base_url}{path}")
         if not isinstance(data, dict):
-            raise SourceError(f"Réponse JSON inattendue de {self.display_name}.")
+            raise SourceError(f"Unexpected JSON response from {self.display_name}.")
         return data
 
     def _get_catalog(self) -> list[dict[str, Any]]:
@@ -159,5 +159,5 @@ class PizzaReaderSource(BaseMangaSource):
         pages = (payload.get("chapter") or {}).get("pages") or []
         urls = self._normalize_https_urls(self.base_url, [u for u in pages if isinstance(u, str)])
         if not urls:
-            raise SourceError(f"Aucune image disponible sur {self.display_name} pour {chapter.id}.")
+            raise SourceError(f"No images available on {self.display_name} for {chapter.id}.")
         return urls

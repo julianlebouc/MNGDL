@@ -11,6 +11,6 @@ class FMTeamSource(PizzaReaderSource):
     """French PizzaReader JSON API source (fmteam.fr)."""
 
     source_id = "fmteam"
-    display_name = "FMTeam (VF)"
+    display_name = "FMTeam (FR)"
     base_url = FMTEAM_BASE
     group_name = "FMTeam"

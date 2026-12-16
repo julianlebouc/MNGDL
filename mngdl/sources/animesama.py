@@ -55,7 +55,7 @@ def _parse_anime_sama_chapter_labels(script_text: str, nb_chap_map: dict[str, An
     has_custom = any(fn != "resetListe" for fn, _ in cmds)
 
     if not has_custom:
-        entries = [f"Chapitre {i}" for i in range(1, max_folder + 1)]
+        entries = [f"Chapter {i}" for i in range(1, max_folder + 1)]
     else:
         for fn, arg in cmds:
             if fn == "resetListe":
@@ -66,10 +66,10 @@ def _parse_anime_sama_chapter_labels(script_text: str, nb_chap_map: dict[str, An
                 if len(parts) == 2 and parts[0].lstrip("-").isdigit() and parts[1].lstrip("-").isdigit():
                     start, end = int(parts[0]), int(parts[1])
                     for i in range(start, end + 1):
-                        entries.append(f"Chapitre {i}")
+                        entries.append(f"Chapter {i}")
             elif fn == "newSP":
                 val = arg.strip().strip("\"'")
-                entries.append(f"Chapitre {val}")
+                entries.append(f"Chapter {val}")
                 chap_retards += 1
             elif fn == "newSPF":
                 val = arg.strip().strip("\"'")
@@ -80,7 +80,7 @@ def _parse_anime_sama_chapter_labels(script_text: str, nb_chap_map: dict[str, An
                     start = int(arg)
                     end = max_folder - chap_retards
                     for i in range(start, end + 1):
-                        entries.append(f"Chapitre {i}")
+                        entries.append(f"Chapter {i}")
 
     result: list[tuple[int, str, str, int]] = []
     for idx, label in enumerate(entries, start=1):
@@ -101,7 +101,7 @@ class AnimeSamaSource(BaseMangaSource):
     """French manga scan source powered by anime-sama.tv catalog & /s2/scans/ API."""
 
     source_id = "animesama"
-    display_name = "Anime-Sama (VF)"
+    display_name = "Anime-Sama (FR)"
     supported_languages = ("fr",)
 
     def __init__(self, session: Optional[requests.Session] = None, timeout: int = 18) -> None:
@@ -115,10 +115,10 @@ class AnimeSamaSource(BaseMangaSource):
             resp.raise_for_status()
             data = resp.json()
             if not isinstance(data, dict):
-                raise SourceError("Réponse JSON inattendue d'Anime-Sama.")
+                raise SourceError("Unexpected JSON response from Anime-Sama.")
             return data
         except (requests.RequestException, ValueError) as exc:
-            raise SourceError(f"Erreur réseau Anime-Sama ({url}): {exc}") from exc
+            raise SourceError(f"Anime-Sama network error ({url}): {exc}") from exc
 
     def search(
         self,
@@ -282,14 +282,14 @@ class AnimeSamaSource(BaseMangaSource):
     def get_chapter_image_urls(self, chapter: ChapterInfo, quality: str = "data") -> list[str]:
         parts = chapter.id.split("||")
         if len(parts) != 3:
-            raise SourceError(f"Identifiant de chapitre Anime-Sama invalide: {chapter.id}")
+            raise SourceError(f"Invalid Anime-Sama chapter ID: {chapter.id}")
         oeuvre_name, folder_idx, pages_str = parts
         try:
             nb_pages = int(pages_str)
         except ValueError as exc:
-            raise SourceError(f"Nombre de pages invalide sur Anime-Sama: {pages_str}") from exc
+            raise SourceError(f"Invalid page count on Anime-Sama: {pages_str}") from exc
         if nb_pages <= 0:
-            raise SourceError(f"Aucune image disponible sur Anime-Sama pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images available on Anime-Sama for {chapter.title or chapter.id}.")
 
         encoded_oeuvre = quote(oeuvre_name, safe="")
         return [

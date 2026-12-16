@@ -158,9 +158,9 @@ class MangaKatanaSource(BaseMangaSource):
         html = self._get_text(chapter.id, referer=f"{MK_BASE}/")
         match = re.search(r"var\s+thzq\s*=\s*\[(.*?)\];", html, flags=re.DOTALL)
         if not match:
-            raise SourceError(f"Aucune image trouvée sur MangaKatana pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on MangaKatana for {chapter.title or chapter.id}.")
 
         raw_urls = re.findall(r"['\"](https://[^'\"]+)['\"]", match.group(1))
         if not raw_urls:
-            raise SourceError(f"Liste d'images vide sur MangaKatana pour {chapter.title or chapter.id}.")
+            raise SourceError(f"Empty image list on MangaKatana for {chapter.title or chapter.id}.")
         return raw_urls

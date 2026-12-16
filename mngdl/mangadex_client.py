@@ -63,13 +63,13 @@ class MangaDexClient:
                 resp.raise_for_status()
                 payload = resp.json()
                 if not isinstance(payload, dict):
-                    raise MangaDexError("Réponse JSON inattendue de MangaDex.")
+                    raise MangaDexError("Unexpected JSON response from MangaDex.")
                 return payload
             except (requests.RequestException, ValueError) as exc:
                 last_exc = exc
                 if attempt < 3:
                     time.sleep(0.8 * (attempt + 1))
-        raise MangaDexError(f"Erreur réseau MangaDex ({path}): {last_exc}")
+        raise MangaDexError(f"MangaDex network error ({path}): {last_exc}")
 
     @staticmethod
     def _extract_localized_title(attrs: dict[str, Any]) -> tuple[str, dict[str, str]]:
@@ -79,7 +79,7 @@ class MangaDexClient:
             or title_map.get("fr")
             or title_map.get("ja-ro")
             or next(iter(title_map.values()), "")
-            or "Sans titre"
+            or "Untitled"
         )
         alt_titles: dict[str, str] = {}
         for lang, val in title_map.items():
@@ -222,7 +222,7 @@ class MangaDexClient:
                         title=(attrs.get("title") or "").strip(),
                         language=attrs.get("translatedLanguage") or language,
                         pages=int(attrs.get("pages") or 0),
-                        scanlation_group=", ".join(groups) if groups else "Sans team",
+                        scanlation_group=", ".join(groups) if groups else "No group",
                         external_url=attrs.get("externalUrl"),
                         publish_at=attrs.get("publishAt") or "",
                     )
@@ -340,11 +340,11 @@ class MangaDexClient:
         mode = "data-saver" if quality == "data-saver" else "data"
         files = chapter_data.get("dataSaver" if mode == "data-saver" else "data") or []
         if not base_url or not ch_hash or not files:
-            raise MangaDexError(f"Aucune image disponible sur MangaDex@Home pour le chapitre {chapter_id}.")
+            raise MangaDexError(f"No images available on MangaDex@Home for chapter {chapter_id}.")
 
         parsed = urlparse(base_url)
         if parsed.scheme != "https":
-            raise MangaDexError(f"URL CDN non sécurisée refusée: {base_url}")
+            raise MangaDexError(f"Insecure CDN URL rejected: {base_url}")
 
         return [f"{base_url}/{mode}/{ch_hash}/{fname}" for fname in files]
 
@@ -352,7 +352,7 @@ class MangaDexClient:
         """Download binary asset safely over HTTPS with size limit and retries."""
         parsed = urlparse(url)
         if parsed.scheme != "https":
-            raise MangaDexError(f"Seules les URLs HTTPS sont autorisées: {url}")
+            raise MangaDexError(f"Only HTTPS URLs are allowed: {url}")
 
         last_exc: Optional[Exception] = None
         for attempt in range(3):
@@ -369,11 +369,11 @@ class MangaDexClient:
                             continue
                         total += len(chunk)
                         if total > max_bytes:
-                            raise MangaDexError("Fichier image dépassant la taille maximale autorisée.")
+                            raise MangaDexError("Image file exceeds maximum allowed size.")
                         chunks.append(chunk)
                     return b"".join(chunks)
             except requests.RequestException as exc:
                 last_exc = exc
                 if attempt < 2:
                     time.sleep(0.6 * (attempt + 1))
-        raise MangaDexError(f"Échec du téléchargement ({url}): {last_exc}")
+        raise MangaDexError(f"Download failed ({url}): {last_exc}")

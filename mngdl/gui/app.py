@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import threading
 from pathlib import Path
 from tkinter import filedialog, messagebox
@@ -25,10 +27,10 @@ from .image_cache import ImageCache
 from .widgets import MangaResultCard, VolumeCard
 
 _CHUNK_CHOICES: list[tuple[int, str]] = [
-    (0, "Hors-tome : Tout grouper"),
-    (10, "Hors-tome : 10 ch./tome"),
-    (15, "Hors-tome : 15 ch./tome"),
-    (20, "Hors-tome : 20 ch./tome"),
+    (0, "Unassigned: Group all"),
+    (10, "Unassigned: 10 ch./pack"),
+    (15, "Unassigned: 15 ch./pack"),
+    (20, "Unassigned: 20 ch./pack"),
 ]
 
 
@@ -42,7 +44,7 @@ class MangaDownloaderApp(ctk.CTk):
         ctk.set_appearance_mode(self.settings.appearance_mode or "Dark")
         ctk.set_default_color_theme("blue")
 
-        self.title("MNGDL — Téléchargeur Multi-Sources de Volumes Manga (.cbz)")
+        self.title("MNGDL — Multi-Source Manga Volume Downloader (.cbz)")
         self.geometry("1320x840")
         self.minsize(1080, 680)
 
@@ -101,7 +103,7 @@ class MangaDownloaderApp(ctk.CTk):
         ).pack(side="left")
         ctk.CTkLabel(
             title_box,
-            text="  Multi-Sources CBZ",
+            text="  Multi-Source CBZ",
             font=ctk.CTkFont(size=13),
             text_color=("#475569", "#94a3b8"),
         ).pack(side="left")
@@ -112,7 +114,7 @@ class MangaDownloaderApp(ctk.CTk):
 
         self.search_entry = ctk.CTkEntry(
             search_frame,
-            placeholder_text="Rechercher un manga (ex: One Piece, Berserk, Chainsaw Man, Kingdom...)",
+            placeholder_text="Search manga (e.g., One Piece, Berserk, Chainsaw Man, Kingdom...)",
             height=36,
             font=ctk.CTkFont(size=13),
         )
@@ -121,8 +123,8 @@ class MangaDownloaderApp(ctk.CTk):
 
         self.search_btn = ctk.CTkButton(
             search_frame,
-            text="Rechercher",
-            width=105,
+            text="Search",
+            width=100,
             height=36,
             font=ctk.CTkFont(size=13, weight="bold"),
             command=self._run_search,
@@ -132,7 +134,7 @@ class MangaDownloaderApp(ctk.CTk):
         controls = ctk.CTkFrame(header, fg_color="transparent")
         controls.grid(row=0, column=2, padx=(8, 16), pady=10, sticky="e")
 
-        ctk.CTkLabel(controls, text="Source :", font=ctk.CTkFont(size=12)).pack(side="left", padx=(0, 4))
+        ctk.CTkLabel(controls, text="Source:", font=ctk.CTkFont(size=12)).pack(side="left", padx=(0, 4))
         src_values = [lbl for _, lbl in SOURCE_CHOICES]
         current_src_lbl = SOURCE_LABELS.get(self.settings.source_id, SOURCE_CHOICES[0][1])
         self.source_var = ctk.StringVar(value=current_src_lbl)
@@ -146,7 +148,7 @@ class MangaDownloaderApp(ctk.CTk):
         )
         self.source_menu.pack(side="left", padx=(0, 10))
 
-        ctk.CTkLabel(controls, text="Langue :", font=ctk.CTkFont(size=12)).pack(side="left", padx=(0, 4))
+        ctk.CTkLabel(controls, text="Manga Lang:", font=ctk.CTkFont(size=12)).pack(side="left", padx=(0, 4))
         lang_values = [label for _, label in SUPPORTED_LANGUAGES]
         current_label = LANGUAGE_LABELS.get(self.settings.language, SUPPORTED_LANGUAGES[0][1])
         self.lang_var = ctk.StringVar(value=current_label)
@@ -160,13 +162,13 @@ class MangaDownloaderApp(ctk.CTk):
         )
         self.lang_menu.pack(side="left", padx=(0, 10))
 
-        q_label = "Éco (saver)" if self.settings.quality == "data-saver" else "Originale"
+        q_label = "Data Saver" if self.settings.quality == "data-saver" else "Original"
         self.quality_var = ctk.StringVar(value=q_label)
         self.quality_menu = ctk.CTkOptionMenu(
             controls,
-            values=["Originale", "Éco (saver)"],
+            values=["Original", "Data Saver"],
             variable=self.quality_var,
-            width=115,
+            width=110,
             height=32,
             command=self._on_quality_changed,
         )
@@ -175,9 +177,9 @@ class MangaDownloaderApp(ctk.CTk):
         self.safe_var = ctk.BooleanVar(value=not self.settings.allow_suggestive)
         self.safe_switch = ctk.CTkCheckBox(
             controls,
-            text="Strict Safe",
+            text="Safe Mode",
             variable=self.safe_var,
-            width=85,
+            width=88,
             command=self._on_safe_changed,
         )
         self.safe_switch.pack(side="left", padx=(0, 8))
@@ -207,7 +209,7 @@ class MangaDownloaderApp(ctk.CTk):
 
         self.search_status_label = ctk.CTkLabel(
             top_bar,
-            text="Mangas populaires",
+            text="Popular Manga",
             anchor="w",
             font=ctk.CTkFont(size=13, weight="bold"),
         )
@@ -239,20 +241,16 @@ class MangaDownloaderApp(ctk.CTk):
 
         self.detail_title_label = ctk.CTkLabel(
             self.detail_card,
-            text="Sélectionnez un manga dans la liste à gauche",
+            text="Select a manga from the list on the left",
             anchor="w",
             justify="left",
             font=ctk.CTkFont(size=18, weight="bold"),
         )
         self.detail_title_label.grid(row=0, column=1, padx=(0, 12), pady=(12, 2), sticky="ew")
 
-        active_names = ", ".join(
-            SOURCE_LABELS.get(sid, sid).replace(" (VF)", "").replace(" (EN)", "").replace(" (Multilingue)", "")
-            for sid in self.source_manager.sources
-        )
         self.detail_meta_label = ctk.CTkLabel(
             self.detail_card,
-            text=f"{len(self.source_manager.sources)} sources actives combinées par langue : {active_names}.",
+            text=f"{len(self.source_manager.sources)} active sources available — select a manga language and search to begin.",
             anchor="w",
             justify="left",
             wraplength=680,
@@ -295,10 +293,10 @@ class MangaDownloaderApp(ctk.CTk):
         self.volumes_header_label.grid(row=0, column=0, padx=(2, 10), sticky="w")
 
         ctk.CTkButton(
-            toolbar, text="Tout cocher", width=105, height=28, command=self._select_all_volumes
+            toolbar, text="Select All", width=95, height=28, command=self._select_all_volumes
         ).grid(row=0, column=1, padx=3)
         ctk.CTkButton(
-            toolbar, text="Tout décocher", width=115, height=28, command=self._deselect_all_volumes
+            toolbar, text="Deselect All", width=105, height=28, command=self._deselect_all_volumes
         ).grid(row=0, column=2, padx=3)
 
         chunk_values = [lbl for _, lbl in _CHUNK_CHOICES]
@@ -308,7 +306,7 @@ class MangaDownloaderApp(ctk.CTk):
             toolbar,
             values=chunk_values,
             variable=self.chunk_var,
-            width=175,
+            width=180,
             height=28,
             command=self._on_chunk_changed,
         )
@@ -316,18 +314,19 @@ class MangaDownloaderApp(ctk.CTk):
 
         self.group_entry = ctk.CTkEntry(
             toolbar,
-            placeholder_text="Team préférée (optionnel)",
-            width=165,
+            placeholder_text="Preferred group (optional)",
+            width=175,
             height=28,
             font=ctk.CTkFont(size=12),
         )
         self.group_entry.insert(0, self.settings.preferred_group)
+        self.group_entry.bind("<Return>", lambda _e: self._regroup_volumes())
         self.group_entry.grid(row=0, column=4, padx=(6, 4))
 
         ctk.CTkButton(
             toolbar,
-            text="Appliquer",
-            width=80,
+            text="Apply",
+            width=75,
             height=28,
             command=self._regroup_volumes,
         ).grid(row=0, column=5, padx=2, sticky="w")
@@ -345,24 +344,24 @@ class MangaDownloaderApp(ctk.CTk):
         folder_row.grid(row=0, column=0, columnspan=3, padx=12, pady=(10, 6), sticky="ew")
         folder_row.grid_columnconfigure(1, weight=1)
 
-        ctk.CTkLabel(folder_row, text="Dossier de sauvegarde :", font=ctk.CTkFont(size=12, weight="bold")).grid(
+        ctk.CTkLabel(folder_row, text="Output Folder:", font=ctk.CTkFont(size=12, weight="bold")).grid(
             row=0, column=0, padx=(0, 8)
         )
         self.output_entry = ctk.CTkEntry(folder_row, height=30, font=ctk.CTkFont(size=12))
         self.output_entry.insert(0, self.settings.output_dir)
         self.output_entry.grid(row=0, column=1, padx=(0, 6), sticky="ew")
 
-        ctk.CTkButton(folder_row, text="Parcourir...", width=95, height=30, command=self._choose_folder).grid(
+        ctk.CTkButton(folder_row, text="Browse...", width=90, height=30, command=self._choose_folder).grid(
             row=0, column=2, padx=3
         )
-        ctk.CTkButton(folder_row, text="Ouvrir", width=75, height=30, command=self._open_output_folder).grid(
+        ctk.CTkButton(folder_row, text="Open", width=70, height=30, command=self._open_output_folder).grid(
             row=0, column=3, padx=(3, 12)
         )
 
         self.cover_var = ctk.BooleanVar(value=self.settings.include_cover)
         ctk.CTkCheckBox(
             folder_row,
-            text="Couverture de tome",
+            text="Volume Cover",
             variable=self.cover_var,
             command=self._save_option_prefs,
         ).grid(row=0, column=4, padx=(0, 10))
@@ -370,7 +369,7 @@ class MangaDownloaderApp(ctk.CTk):
         self.anilist_var = ctk.BooleanVar(value=self.settings.use_anilist)
         ctk.CTkCheckBox(
             folder_row,
-            text="Métadonnées AniList",
+            text="AniList Metadata",
             variable=self.anilist_var,
             command=self._save_option_prefs,
         ).grid(row=0, column=5)
@@ -384,7 +383,7 @@ class MangaDownloaderApp(ctk.CTk):
 
         self.download_btn = ctk.CTkButton(
             btn_box,
-            text="Télécharger (0 volume)",
+            text="Download (0 volumes)",
             width=220,
             height=38,
             font=ctk.CTkFont(size=13, weight="bold"),
@@ -395,7 +394,7 @@ class MangaDownloaderApp(ctk.CTk):
 
         self.cancel_btn = ctk.CTkButton(
             btn_box,
-            text="Annuler",
+            text="Cancel",
             width=90,
             height=38,
             fg_color=("#dc2626", "#b91c1c"),
@@ -411,7 +410,7 @@ class MangaDownloaderApp(ctk.CTk):
 
         self.progress_label = ctk.CTkLabel(
             prog_box,
-            text="Prêt. Recherchez un manga puis cochez les volumes à télécharger.",
+            text="Ready. Search for a manga and select volumes to download.",
             anchor="w",
             font=ctk.CTkFont(size=12),
         )
@@ -433,7 +432,7 @@ class MangaDownloaderApp(ctk.CTk):
         for code, lbl in SUPPORTED_LANGUAGES:
             if lbl == label:
                 return code
-        return "fr"
+        return "en"
 
     def _current_source_id(self) -> str:
         label = self.source_var.get()
@@ -479,7 +478,7 @@ class MangaDownloaderApp(ctk.CTk):
             self._select_manga(self._selected_manga)
 
     def _on_quality_changed(self, label: str) -> None:
-        self.settings.quality = "data-saver" if "saver" in label.lower() or "éco" in label.lower() else "data"
+        self.settings.quality = "data-saver" if "saver" in label.lower() else "data"
         save_settings(self.settings)
 
     def _on_safe_changed(self) -> None:
@@ -510,9 +509,14 @@ class MangaDownloaderApp(ctk.CTk):
         path = Path(self.output_entry.get().strip() or self.settings.output_dir)
         path.mkdir(parents=True, exist_ok=True)
         try:
-            os.startfile(str(path))  # type: ignore[attr-defined]
+            if sys.platform == "win32":
+                os.startfile(str(path))  # type: ignore[attr-defined]
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(path)])
+            else:
+                subprocess.Popen(["xdg-open", str(path)])
         except OSError as exc:
-            messagebox.showerror("Erreur", f"Impossible d'ouvrir le dossier : {exc}")
+            messagebox.showerror("Error", f"Unable to open folder: {exc}")
 
     # ------------------------------------------------------------------
     # Search
@@ -526,7 +530,7 @@ class MangaDownloaderApp(ctk.CTk):
         self._search_token += 1
         token = self._search_token
 
-        self.search_status_label.configure(text="Recherche multi-sources...")
+        self.search_status_label.configure(text="Searching across sources...")
         self.search_btn.configure(state="disabled")
 
         def _worker() -> None:
@@ -565,23 +569,23 @@ class MangaDownloaderApp(ctk.CTk):
             self._log(f"⚠ {w}")
 
         if error:
-            self.search_status_label.configure(text="Erreur de recherche")
+            self.search_status_label.configure(text="Search Error")
             ctk.CTkLabel(
                 self.results_scroll,
-                text=f"Erreur : {error}",
+                text=f"Error: {error}",
                 wraplength=290,
                 text_color=("#dc2626", "#f87171"),
             ).grid(row=0, column=0, padx=10, pady=20)
             return
 
         self._search_results = results
-        label = f"Résultats ({len(results)})" if query else f"Populaires en {lang.upper()} ({len(results)})"
+        label = f"Results ({len(results)})" if query else f"Popular in {lang.upper()} ({len(results)})"
         self.search_status_label.configure(text=label)
 
         if not results:
             ctk.CTkLabel(
                 self.results_scroll,
-                text="Aucun manga trouvé.\nEssayez une autre source (ex: WeebCentral/MangaPill en EN) ou un autre titre.",
+                text="No manga found.\nTry another source, switch manga language, or search a different title.",
                 wraplength=290,
                 text_color=("#64748b", "#94a3b8"),
             ).grid(row=0, column=0, padx=10, pady=24)
@@ -617,13 +621,13 @@ class MangaDownloaderApp(ctk.CTk):
         title = manga.preferred_title(lang)
         if manga.source_id == "combined" and manga.merged_sources:
             src_count = len({s.source_id for s in manga.merged_sources})
-            src_name = f"Combiné ({src_count} sources)"
+            src_name = f"Combined ({src_count} sources)"
         else:
             src_name = SOURCE_LABELS.get(manga.source_id, manga.source_id)
         self.detail_title_label.configure(text=f"{title}  [{src_name}]")
-        self.detail_meta_label.configure(text="Chargement et combinaison de toutes les sources + MangaDex + AniList...")
+        self.detail_meta_label.configure(text="Loading and merging all sources + MangaDex + AniList...")
         self.detail_tags_label.configure(text="")
-        self._set_description("Chargement des métadonnées...")
+        self._set_description("Loading metadata...")
         self.detail_cover_label.configure(image=None, text="...")
         if manga.cover_url:
             self.image_cache.load_async(
@@ -638,7 +642,7 @@ class MangaDownloaderApp(ctk.CTk):
         for child in self.volumes_scroll.winfo_children():
             child.destroy()
         self._volume_cards.clear()
-        self.volumes_header_label.configure(text="Volumes (chargement...)")
+        self.volumes_header_label.configure(text="Volumes (loading...)")
         self._update_download_button()
 
         allow_suggestive = not bool(self.safe_var.get())
@@ -661,7 +665,7 @@ class MangaDownloaderApp(ctk.CTk):
     def _set_description(self, text: str) -> None:
         self.detail_desc_box.configure(state="normal")
         self.detail_desc_box.delete("1.0", "end")
-        self.detail_desc_box.insert("1.0", text or "Aucune description disponible.")
+        self.detail_desc_box.insert("1.0", text or "No description available.")
         self.detail_desc_box.configure(state="disabled")
 
     def _on_manga_loaded(
@@ -675,8 +679,8 @@ class MangaDownloaderApp(ctk.CTk):
             return
 
         if error or loaded is None:
-            self.detail_meta_label.configure(text=f"Erreur : {error}")
-            self.volumes_header_label.configure(text="Volumes (erreur)")
+            self.detail_meta_label.configure(text=f"Error: {error}")
+            self.volumes_header_label.configure(text="Volumes (error)")
             return
 
         for w in loaded.warnings:
@@ -694,33 +698,34 @@ class MangaDownloaderApp(ctk.CTk):
         src_names = [SOURCE_LABELS.get(sid, sid) for sid in active_sids]
         title = manga.preferred_title(lang)
         if len(src_names) > 1:
-            self.detail_title_label.configure(text=f"{title}  [{len(src_names)} sources combinées]")
+            self.detail_title_label.configure(text=f"{title}  [{len(src_names)} combined sources]")
             meta_bits = [f"Sources ({len(src_names)}): {', '.join(src_names)}"]
         else:
             self.detail_title_label.configure(text=f"{title}  [{src_names[0]}]")
             meta_bits = [f"Source: {src_names[0]}"]
         authors = manga.authors or (al_meta.writers if al_meta else [])
         if authors:
-            meta_bits.append("Auteur: " + ", ".join(authors[:3]))
+            author_lbl = "Authors" if len(authors[:3]) > 1 else "Author"
+            meta_bits.append(f"{author_lbl}: " + ", ".join(authors[:3]))
         if manga.year or (al_meta and al_meta.year):
-            meta_bits.append(f"Année: {manga.year or al_meta.year}")
+            meta_bits.append(f"Year: {manga.year or al_meta.year}")
         if manga.status:
-            meta_bits.append(f"Statut: {manga.status}")
+            meta_bits.append(f"Status: {manga.status.capitalize()}")
         if loaded.chapter_to_volume:
-            meta_bits.append("Tomes mappés via MangaDex ✓")
+            meta_bits.append("Volumes mapped via MangaDex ✓")
         if al_meta:
             al_parts = ["AniList ✓"]
             if al_meta.total_volumes:
-                al_parts.append(f"{al_meta.total_volumes} tomes officiels")
+                al_parts.append(f"{al_meta.total_volumes} official volumes")
             if al_meta.average_score:
-                al_parts.append(f"Note {al_meta.average_score}/100")
+                al_parts.append(f"Score {al_meta.average_score}/100")
             meta_bits.append(" • ".join(al_parts))
         self.detail_meta_label.configure(text="  |  ".join(meta_bits))
 
         genres_tags = (al_meta.genres if al_meta else []) + [
             t for t in manga.tags if not al_meta or t not in al_meta.genres
         ]
-        self.detail_tags_label.configure(text="Genres / Tags : " + ", ".join(genres_tags[:10]) if genres_tags else "")
+        self.detail_tags_label.configure(text="Genres / Tags: " + ", ".join(genres_tags[:10]) if genres_tags else "")
 
         desc = manga.descriptions.get(lang) or (al_meta.description if al_meta else "") or manga.preferred_description(lang)
         self._set_description(desc)
@@ -762,13 +767,13 @@ class MangaDownloaderApp(ctk.CTk):
 
         downloadable_vols = sum(1 for v in self._volume_groups if v.downloadable_count > 0)
         self.volumes_header_label.configure(
-            text=f"Volumes ({len(self._volume_groups)} trouvé(s), {downloadable_vols} téléchargeable(s))"
+            text=f"Volumes ({len(self._volume_groups)} found, {downloadable_vols} downloadable)"
         )
 
         if not self._volume_groups:
             ctk.CTkLabel(
                 self.volumes_scroll,
-                text="Aucun chapitre ou volume trouvé sur cette source.",
+                text="No chapters or volumes found on this source.",
                 text_color=("#64748b", "#94a3b8"),
                 font=ctk.CTkFont(size=13),
             ).grid(row=0, column=0, padx=16, pady=32)
@@ -806,9 +811,9 @@ class MangaDownloaderApp(ctk.CTk):
         if self._download_thread and self._download_thread.is_alive():
             return
         count = len(self._selected_volumes())
-        suffix = "volume" if count <= 1 else "volumes"
+        suffix = "volume" if count == 1 else "volumes"
         self.download_btn.configure(
-            text=f"Télécharger ({count} {suffix})",
+            text=f"Download ({count} {suffix})",
             state="normal" if count > 0 else "disabled",
         )
 
@@ -835,14 +840,15 @@ class MangaDownloaderApp(ctk.CTk):
         self.cancel_btn.configure(state="normal")
         self.progress_bar.set(0)
 
-        self._log(f"Démarrage [{manga.source_id}] : {manga.preferred_title(lang)} ({len(volumes)} volume(s))")
+        vol_word = "volume" if len(volumes) == 1 else "volumes"
+        self._log(f"Starting [{manga.source_id}]: {manga.preferred_title(lang)} ({len(volumes)} {vol_word})")
 
         def _worker() -> None:
             total_vols = len(volumes)
             completed = 0
             for idx, vol in enumerate(volumes, start=1):
                 if self._cancel_event and self._cancel_event.is_set():
-                    self._log("Téléchargement annulé.")
+                    self._log("Download cancelled.")
                     break
 
                 def _on_prog(done: int, total: int, msg: str, v_idx: int = idx) -> None:
@@ -869,12 +875,12 @@ class MangaDownloaderApp(ctk.CTk):
                         progress_cb=_on_prog,
                     )
                     completed += 1
-                    self._log(f"✓ Enregistré : {out_path.name}")
+                    self._log(f"✓ Saved: {out_path.name}")
                 except DownloadCancelled:
-                    self._log(f"✖ Annulé pendant {vol.display_name}")
+                    self._log(f"✖ Cancelled during {vol.display_name}")
                     break
                 except Exception as exc:  # noqa: BLE001
-                    self._log(f"✖ Erreur {vol.display_name} : {exc}")
+                    self._log(f"✖ Error on {vol.display_name}: {exc}")
 
             self.after(0, lambda: self._on_download_finished(completed, total_vols))
 
@@ -885,15 +891,16 @@ class MangaDownloaderApp(ctk.CTk):
         if self._cancel_event is not None:
             self._cancel_event.set()
             self.cancel_btn.configure(state="disabled")
-            self.progress_label.configure(text="Annulation en cours...")
+            self.progress_label.configure(text="Cancelling...")
 
     def _on_download_finished(self, completed: int, total: int) -> None:
         self.cancel_btn.configure(state="disabled")
         self.progress_bar.set(1.0 if completed == total and total > 0 else 0.0)
+        vol_word = "volume" if total == 1 else "volumes"
         if self._cancel_event and self._cancel_event.is_set():
-            self.progress_label.configure(text=f"Annulé ({completed}/{total} volume(s) terminé(s)).")
+            self.progress_label.configure(text=f"Cancelled ({completed}/{total} {vol_word} completed).")
         else:
-            self.progress_label.configure(text=f"Terminé : {completed}/{total} volume(s) enregistré(s) en .cbz !")
+            self.progress_label.configure(text=f"Done: {completed}/{total} {vol_word} saved as .cbz!")
         self._render_volume_cards()
         self._update_download_button()
 

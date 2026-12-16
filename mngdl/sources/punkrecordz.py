@@ -15,7 +15,7 @@ class PunkRecordzSource(BaseMangaSource):
     """French manga catalog on punkrecordz.com powered by REST JSON API."""
 
     source_id = "punkrecordz"
-    display_name = "PunkRecordz (VF)"
+    display_name = "PunkRecordz (FR)"
     supported_languages = ("fr",)
 
     def search(
@@ -75,7 +75,7 @@ class PunkRecordzSource(BaseMangaSource):
         slug = manga.id if "/" not in manga.id else manga.id.rstrip("/").split("/")[-1]
         payload = self._get_json(f"{PUNKRECORDZ_BASE}/api/mangas/{slug}", referer=f"{PUNKRECORDZ_BASE}/")
         if not isinstance(payload, dict):
-            raise SourceError(f"Réponse JSON inattendue de PunkRecordz pour {slug}.")
+            raise SourceError(f"Unexpected JSON response from PunkRecordz for {slug}.")
 
         info = payload.get("manga") or {}
         if isinstance(info, dict):
@@ -115,7 +115,7 @@ class PunkRecordzSource(BaseMangaSource):
                     id=f"{slug}||{c_slug}",
                     volume="",
                     chapter=ch_num,
-                    title=ch_title or f"Chapitre {ch_num}",
+                    title=ch_title or f"Chapter {ch_num}",
                     language="fr",
                     pages=pages,
                     source_id=self.source_id,
@@ -129,7 +129,7 @@ class PunkRecordzSource(BaseMangaSource):
 
     def get_chapter_image_urls(self, chapter: ChapterInfo, quality: str = "data") -> list[str]:
         if "||" not in chapter.id:
-            raise SourceError(f"Identifiant de chapitre PunkRecordz invalide: {chapter.id}")
+            raise SourceError(f"Invalid PunkRecordz chapter ID: {chapter.id}")
         slug, c_slug = chapter.id.split("||", 1)
         payload: Any = self._get_json(
             f"{PUNKRECORDZ_BASE}/api/mangas/{slug}/chapters/{c_slug}/reader",
@@ -137,7 +137,7 @@ class PunkRecordzSource(BaseMangaSource):
         )
         pages = payload.get("pages") if isinstance(payload, dict) else None
         if not isinstance(pages, list):
-            raise SourceError(f"Aucune image disponible sur PunkRecordz pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images available on PunkRecordz for {chapter.title or chapter.id}.")
 
         sortable: list[tuple[int, str]] = []
         for idx, p in enumerate(pages):
@@ -151,5 +151,5 @@ class PunkRecordzSource(BaseMangaSource):
         sortable.sort(key=lambda pair: pair[0])
         urls = self._normalize_https_urls(PUNKRECORDZ_BASE, [u for _, u in sortable])
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur PunkRecordz pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on PunkRecordz for {chapter.title or chapter.id}.")
         return urls

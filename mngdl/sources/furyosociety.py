@@ -23,7 +23,7 @@ class FuryoSocietySource(BaseMangaSource):
     """French FoolSlide scanlation source (furyosociety.com) with volume numbers in URLs."""
 
     source_id = "furyosociety"
-    display_name = "FuryoSociety (VF)"
+    display_name = "FuryoSociety (FR)"
     supported_languages = ("fr",)
 
     def __init__(self, session: Optional[requests.Session] = None, timeout: int = 18) -> None:
@@ -156,7 +156,7 @@ class FuryoSocietySource(BaseMangaSource):
                     id=href,
                     volume=vol_num,
                     chapter=ch_num,
-                    title=label or f"Chapitre {ch_num}",
+                    title=label or f"Chapter {ch_num}",
                     language="fr",
                     pages=-1,
                     source_id=self.source_id,
@@ -181,5 +181,5 @@ class FuryoSocietySource(BaseMangaSource):
             ]
         urls = self._normalize_https_urls(FURYO_BASE, raw_imgs)
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur FuryoSociety pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on FuryoSociety for {chapter.title or chapter.id}.")
         return urls

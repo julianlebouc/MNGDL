@@ -41,7 +41,7 @@ class BaseMangaSource(ABC):
     def _ensure_https(url: str) -> None:
         parsed = urlparse(url)
         if parsed.scheme != "https":
-            raise SourceError(f"Seules les URLs HTTPS sont autorisées: {url}")
+            raise SourceError(f"Only HTTPS URLs are allowed: {url}")
 
     @staticmethod
     def _check_not_blocked(resp: requests.Response) -> None:
@@ -51,7 +51,7 @@ class BaseMangaSource(ABC):
             or "cf-turnstile" in body_head
             or "Attention Required! | Cloudflare" in body_head
         ):
-            raise SourceError("Source protégée par un challenge anti-bot (non contournable).")
+            raise SourceError("Source protected by an anti-bot challenge (cannot be bypassed).")
 
     def _request(
         self,
@@ -100,7 +100,7 @@ class BaseMangaSource(ABC):
                 last_exc = exc
                 if attempt < 2:
                     time.sleep(0.6 * (attempt + 1))
-        raise SourceError(f"Erreur réseau ({self.display_name}): {last_exc}")
+        raise SourceError(f"Network error ({self.display_name}): {last_exc}")
 
     def _get_text(
         self,
@@ -132,7 +132,7 @@ class BaseMangaSource(ABC):
         try:
             return resp.json()
         except ValueError as exc:
-            raise SourceError(f"Réponse JSON invalide ({self.display_name}): {exc}") from exc
+            raise SourceError(f"Invalid JSON response ({self.display_name}): {exc}") from exc
 
     @staticmethod
     def _normalize_https_url(base_url: str, raw_url: Optional[str]) -> Optional[str]:
@@ -182,14 +182,14 @@ class BaseMangaSource(ABC):
                             continue
                         total += len(chunk)
                         if total > max_bytes:
-                            raise SourceError("Fichier image dépassant la taille maximale autorisée.")
+                            raise SourceError("Image file exceeds maximum allowed size.")
                         chunks.append(chunk)
                     return b"".join(chunks)
             except requests.RequestException as exc:
                 last_exc = exc
                 if attempt < 2:
                     time.sleep(0.6 * (attempt + 1))
-        raise SourceError(f"Échec du téléchargement ({url}): {last_exc}")
+        raise SourceError(f"Download failed ({url}): {last_exc}")
 
     @abstractmethod
     def search(

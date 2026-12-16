@@ -23,7 +23,7 @@ class ScantradUnionSource(BaseMangaSource):
     """French manga source hosting 200+ scanlation projects on scantrad-union.com."""
 
     source_id = "scantradunion"
-    display_name = "ScantradUnion (VF)"
+    display_name = "ScantradUnion (FR)"
     supported_languages = ("fr",)
 
     def __init__(self, *args: object, **kwargs: object) -> None:
@@ -132,7 +132,7 @@ class ScantradUnionSource(BaseMangaSource):
                     id=full_url,
                     volume="",
                     chapter=ch_str,
-                    title=f"Chapitre {ch_str}" if ch_str else a.get_text(" ", strip=True),
+                    title=f"Chapter {ch_str}" if ch_str else a.get_text(" ", strip=True),
                     language="fr",
                     pages=-1,
                     source_id=self.source_id,
@@ -159,5 +159,5 @@ class ScantradUnionSource(BaseMangaSource):
                 if src.startswith("https://"):
                     urls.append(src)
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur ScantradUnion pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on ScantradUnion for {chapter.title or chapter.id}.")
         return urls

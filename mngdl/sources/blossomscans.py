@@ -20,7 +20,7 @@ class BlossomScansSource(BaseMangaSource):
     """French manga/manhwa catalog on blossom-scans.fr powered by REST JSON API."""
 
     source_id = "blossomscans"
-    display_name = "BlossomScans (VF)"
+    display_name = "BlossomScans (FR)"
     supported_languages = ("fr",)
 
     def __init__(self, session: Optional[requests.Session] = None, timeout: int = 18) -> None:
@@ -128,7 +128,7 @@ class BlossomScansSource(BaseMangaSource):
         slug = manga.id if "/" not in manga.id else manga.id.rstrip("/").split("/")[-1]
         payload = self._get_json(f"{BLOSSOM_BASE}/api/series/{slug}", referer=f"{BLOSSOM_BASE}/")
         if not isinstance(payload, dict):
-            raise SourceError(f"Réponse inattendue de BlossomScans pour {slug}.")
+            raise SourceError(f"Unexpected response from BlossomScans for {slug}.")
 
         if payload.get("synopsis"):
             manga.descriptions["fr"] = str(payload["synopsis"]).strip()
@@ -158,7 +158,7 @@ class BlossomScansSource(BaseMangaSource):
                 self._pages_cache[ch_key] = urls
 
             ch_title = str(ch.get("title") or "").strip()
-            label = f"Chapitre {ch_num}" + (f" — {ch_title}" if ch_title else "")
+            label = f"Chapter {ch_num}" + (f" — {ch_title}" if ch_title else "")
             chapters.append(
                 ChapterInfo(
                     id=ch_key,
@@ -183,11 +183,11 @@ class BlossomScansSource(BaseMangaSource):
             return list(cached)
 
         if "||" not in chapter.id:
-            raise SourceError(f"Identifiant de chapitre BlossomScans invalide: {chapter.id}")
+            raise SourceError(f"Invalid BlossomScans chapter ID: {chapter.id}")
         slug, _ = chapter.id.split("||", 1)
         self.load_series(MangaInfo(id=slug, title=slug, source_id=self.source_id), "fr")
         with self._lock:
             cached = self._pages_cache.get(chapter.id)
         if not cached:
-            raise SourceError(f"Aucune image disponible sur BlossomScans pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images available on BlossomScans for {chapter.title or chapter.id}.")
         return list(cached)

@@ -11,6 +11,6 @@ class MangaCorporationSource(PizzaReaderSource):
     """French PizzaReader JSON API source (manga-corporation.com)."""
 
     source_id = "mangacorporation"
-    display_name = "Manga-Corporation (VF)"
+    display_name = "Manga-Corporation (FR)"
     base_url = MANGACORP_BASE
     group_name = "Manga-Corporation"

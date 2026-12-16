@@ -137,5 +137,5 @@ class MangaPillSource(BaseMangaSource):
             if src.startswith("https://"):
                 urls.append(src)
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur MangaPill pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on MangaPill for {chapter.title or chapter.id}.")
         return urls

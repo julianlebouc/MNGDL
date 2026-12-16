@@ -209,7 +209,7 @@ def test_cross_source_mapping_native_bundles_and_chunking(tmp_path: Path) -> Non
         client=mgr,
         include_cover=False,
     )
-    assert out.exists() and out.name == "Test Multi - Tome 01.cbz"
+    assert out.exists() and out.name == "Test Multi - Volume 01.cbz"
 
 
 def test_scantradunion_and_tcbscans_parsers() -> None:

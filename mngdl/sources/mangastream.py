@@ -169,7 +169,7 @@ class MangaStreamSource(BaseMangaSource):
                         language="fr",
                         pages=-1,
                         source_id=self.source_id,
-                        scanlation_group=f"{group_base} (Tome)",
+                        scanlation_group=f"{group_base} (Volume)",
                         referer=f"{self.base_url}/",
                         is_volume_bundle=True,
                     )
@@ -219,7 +219,7 @@ class MangaStreamSource(BaseMangaSource):
         ]
         urls = self._normalize_image_urls(raw_imgs)
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur {self.display_name} pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on {self.display_name} for {chapter.title or chapter.id}.")
         return urls
 
     def _normalize_image_urls(self, raw_urls: list[str]) -> list[str]:

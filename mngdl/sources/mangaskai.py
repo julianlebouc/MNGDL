@@ -20,7 +20,7 @@ class MangasKaiSource(BaseMangaSource):
     """French manga/manhwa catalog on mangaskai.com powered by Nuxt 3 payloads."""
 
     source_id = "mangaskai"
-    display_name = "MangasKai (VF)"
+    display_name = "MangasKai (FR)"
     supported_languages = ("fr",)
 
     def _extract_nuxt_data(self, html: str) -> dict[str, Any]:
@@ -102,7 +102,7 @@ class MangasKaiSource(BaseMangaSource):
                 break
 
         if not series_obj:
-            raise SourceError(f"Impossible de charger la fiche MangasKai pour {manga.title or slug}.")
+            raise SourceError(f"Unable to load MangasKai page for {manga.title or slug}.")
 
         if series_obj.get("t"):
             manga.title = str(series_obj["t"]).strip()
@@ -169,7 +169,7 @@ class MangasKaiSource(BaseMangaSource):
                     language="fr",
                     pages=-1,
                     source_id=self.source_id,
-                    scanlation_group="MangasKai (Tome)" if is_bundle else "MangasKai",
+                    scanlation_group="MangasKai (Volume)" if is_bundle else "MangasKai",
                     referer=series_url,
                     is_volume_bundle=is_bundle,
                 )
@@ -195,5 +195,5 @@ class MangasKaiSource(BaseMangaSource):
 
         urls = self._normalize_https_urls(MANGASKAI_BASE, raw_urls)
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur MangasKai pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on MangasKai for {chapter.title or chapter.id}.")
         return urls

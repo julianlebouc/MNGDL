@@ -13,7 +13,7 @@ class LelmangaSource(MangaStreamSource):
     """Large French catalog of manga and manhwa hosted on lelmanga.com."""
 
     source_id = "lelmanga"
-    display_name = "Lelmanga (VF)"
+    display_name = "Lelmanga (FR)"
     base_url = LELMANGA_BASE
     catalog_path = "/manga"
     series_url_substring = None

@@ -19,7 +19,7 @@ class BigSoloSource(BaseMangaSource):
     """French manga catalog (200+ series) powered by bigsolo.org JSON endpoints."""
 
     source_id = "bigsolo"
-    display_name = "BigSolo (VF)"
+    display_name = "BigSolo (FR)"
     supported_languages = ("fr",)
 
     def __init__(self, session: Optional[requests.Session] = None, timeout: int = 18) -> None:
@@ -124,7 +124,7 @@ class BigSoloSource(BaseMangaSource):
         slug = manga.id if "/" not in manga.id else manga.id.rstrip("/").split("/")[-1]
         payload = self._get_json(f"{BIGSOLO_BASE}/data/series/{slug}", referer=f"{BIGSOLO_BASE}/")
         if not isinstance(payload, dict):
-            raise SourceError(f"Réponse JSON inattendue de BigSolo pour {slug}.")
+            raise SourceError(f"Unexpected JSON response from BigSolo for {slug}.")
 
         if payload.get("description"):
             manga.descriptions["fr"] = str(payload["description"]).strip()
@@ -156,7 +156,7 @@ class BigSoloSource(BaseMangaSource):
                     id=f"{slug}||{ch_key}",
                     volume=vol_num,
                     chapter=ch_num,
-                    title=ch_title or f"Chapitre {ch_num}",
+                    title=ch_title or f"Chapter {ch_num}",
                     language="fr",
                     pages=-1,
                     source_id=self.source_id,
@@ -169,7 +169,7 @@ class BigSoloSource(BaseMangaSource):
 
     def get_chapter_image_urls(self, chapter: ChapterInfo, quality: str = "data") -> list[str]:
         if "||" not in chapter.id:
-            raise SourceError(f"Identifiant de chapitre BigSolo invalide: {chapter.id}")
+            raise SourceError(f"Invalid BigSolo chapter ID: {chapter.id}")
         slug, ch_key = chapter.id.split("||", 1)
         payload = self._get_json(
             f"{BIGSOLO_BASE}/data/series/{slug}/{ch_key}",
@@ -177,7 +177,7 @@ class BigSoloSource(BaseMangaSource):
         )
         raw_pages = (payload.get("images") or payload.get("pages")) if isinstance(payload, dict) else None
         if not isinstance(raw_pages, list):
-            raise SourceError(f"Aucune image disponible sur BigSolo pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images available on BigSolo for {chapter.title or chapter.id}.")
 
         raw_urls = [
             str(p.get("url") or p.get("src") or "") if isinstance(p, dict) else str(p)
@@ -185,5 +185,5 @@ class BigSoloSource(BaseMangaSource):
         ]
         urls = self._normalize_https_urls(BIGSOLO_BASE, raw_urls)
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur BigSolo pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on BigSolo for {chapter.title or chapter.id}.")
         return urls

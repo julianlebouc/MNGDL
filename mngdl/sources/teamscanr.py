@@ -21,7 +21,7 @@ class TeamScanRSource(BaseMangaSource):
     """French scanlation source on teamscanr.fr / cdn.teamscanr.fr."""
 
     source_id = "teamscanr"
-    display_name = "TeamScanR (VF)"
+    display_name = "TeamScanR (FR)"
     supported_languages = ("fr",)
 
     def __init__(self, session: Optional[requests.Session] = None, timeout: int = 18) -> None:
@@ -121,7 +121,7 @@ class TeamScanRSource(BaseMangaSource):
                 break
 
         if not series_data:
-            raise SourceError(f"Série introuvable sur TeamScanR: {slug}")
+            raise SourceError(f"Series not found on TeamScanR: {slug}")
 
         raw_chapters = series_data.get("chapters") or {}
         if not isinstance(raw_chapters, dict):
@@ -150,7 +150,7 @@ class TeamScanRSource(BaseMangaSource):
                     id=proxy_path,
                     volume=vol_num,
                     chapter=ch_num,
-                    title=ch_title or f"Chapitre {ch_num}",
+                    title=ch_title or f"Chapter {ch_num}",
                     language="fr",
                     pages=-1,
                     source_id=self.source_id,
@@ -165,8 +165,8 @@ class TeamScanRSource(BaseMangaSource):
         endpoint = chapter.id if chapter.id.startswith("https://") else f"{SCANR_BASE}/{chapter.id.lstrip('/')}"
         payload = self._get_json(endpoint, referer=f"{SCANR_BASE}/")
         if not isinstance(payload, list):
-            raise SourceError(f"Réponse d'images inattendue de TeamScanR pour {chapter.title or chapter.id}.")
+            raise SourceError(f"Unexpected image response from TeamScanR for {chapter.title or chapter.id}.")
         urls = self._normalize_https_urls(SCANR_BASE, [str(u) for u in payload])
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur TeamScanR pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on TeamScanR for {chapter.title or chapter.id}.")
         return urls

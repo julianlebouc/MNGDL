@@ -20,7 +20,7 @@ class PoseidonScansSource(BaseMangaSource):
     """French manga/manhwa catalog on poseidon-scans.net powered by Next.js RSC."""
 
     source_id = "poseidonscans"
-    display_name = "PoseidonScans (VF)"
+    display_name = "PoseidonScans (FR)"
     supported_languages = ("fr",)
 
     def search(
@@ -103,7 +103,7 @@ class PoseidonScansSource(BaseMangaSource):
             seen_ids.add(ch_url)
 
             ch_title = str(ch.get("title") or "").strip()
-            label = ch_title or (f"Volume {num_str}" if is_vol else f"Chapitre {num_str}")
+            label = ch_title or (f"Volume {num_str}" if is_vol else f"Chapter {num_str}")
             chapters.append(
                 ChapterInfo(
                     id=ch_url,
@@ -113,7 +113,7 @@ class PoseidonScansSource(BaseMangaSource):
                     language="fr",
                     pages=-1,
                     source_id=self.source_id,
-                    scanlation_group="PoseidonScans (Tome)" if is_vol else "PoseidonScans",
+                    scanlation_group="PoseidonScans (Volume)" if is_vol else "PoseidonScans",
                     publish_at=str(ch.get("createdAt") or "").lstrip("$D"),
                     referer=series_url,
                     is_volume_bundle=is_vol,
@@ -140,5 +140,5 @@ class PoseidonScansSource(BaseMangaSource):
         sortable.sort(key=lambda pair: pair[0])
         urls = self._normalize_https_urls(POSEIDON_BASE, [u for _, u in sortable])
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur PoseidonScans pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on PoseidonScans for {chapter.title or chapter.id}.")
         return urls

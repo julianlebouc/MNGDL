@@ -20,7 +20,7 @@ class SolarisScansSource(BaseMangaSource):
     """Large French manga/manhwa catalog on solaris-scans.fr with paginated chapter grids."""
 
     source_id = "solarisscans"
-    display_name = "SolarisScans (VF)"
+    display_name = "SolarisScans (FR)"
     supported_languages = ("fr",)
 
     def search(
@@ -100,11 +100,11 @@ class SolarisScansSource(BaseMangaSource):
                     id=href,
                     volume=vol_num,
                     chapter=ch_num,
-                    title=label or (f"Volume {vol_num}" if is_bundle else f"Chapitre {ch_num}"),
+                    title=label or (f"Volume {vol_num}" if is_bundle else f"Chapter {ch_num}"),
                     language="fr",
                     pages=-1,
                     source_id=source_id,
-                    scanlation_group="SolarisScans (Tome)" if is_bundle else "SolarisScans",
+                    scanlation_group="SolarisScans (Volume)" if is_bundle else "SolarisScans",
                     referer=series_url,
                     is_volume_bundle=is_bundle,
                 )
@@ -176,5 +176,5 @@ class SolarisScansSource(BaseMangaSource):
 
         urls = self._normalize_https_urls(SOLARIS_BASE, secure_imgs)
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur SolarisScans pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on SolarisScans for {chapter.title or chapter.id}.")
         return urls

@@ -21,7 +21,7 @@ class LelscanFRSource(BaseMangaSource):
     """French manga catalog on lelscanfr.com with paginated chapter lists."""
 
     source_id = "lelscanfr"
-    display_name = "LelscanFR (VF)"
+    display_name = "LelscanFR (FR)"
     supported_languages = ("fr",)
 
     def search(
@@ -104,7 +104,7 @@ class LelscanFRSource(BaseMangaSource):
                     id=href,
                     volume="",
                     chapter=ch_str,
-                    title=f"Chapitre {ch_str}" if ch_str else label,
+                    title=f"Chapter {ch_str}" if ch_str else label,
                     language="fr",
                     pages=-1,
                     source_id=source_id,
@@ -174,5 +174,5 @@ class LelscanFRSource(BaseMangaSource):
             if full.startswith("https://"):
                 urls.append(full)
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur LelscanFR pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on LelscanFR for {chapter.title or chapter.id}.")
         return urls

@@ -12,8 +12,8 @@ from typing import Optional
 from .models import AniListMetadata, ChapterInfo, MangaInfo, VolumeCover, VolumeGroup
 
 SUPPORTED_LANGUAGES: list[tuple[str, str]] = [
-    ("fr", "Français (fr)"),
     ("en", "English (en)"),
+    ("fr", "Français (fr)"),
     ("es", "Español (es)"),
     ("es-la", "Español LATAM (es-la)"),
     ("de", "Deutsch (de)"),
@@ -93,10 +93,10 @@ def format_volume_display(volume_key: str) -> str:
     """Format a volume key into a human-friendly label."""
     key = (volume_key or "").strip()
     if not key:
-        return "Hors-tome (Sans volume)"
+        return "Uncategorized (No Volume)"
     if key.lower().startswith("pack "):
-        return f"Hors-tome — {key}"
-    return f"Tome {key}"
+        return f"Uncategorized — {key}"
+    return f"Volume {key}"
 
 
 def format_volume_filename(manga_title: str, volume_key: str) -> str:
@@ -104,15 +104,15 @@ def format_volume_filename(manga_title: str, volume_key: str) -> str:
     safe_title = sanitize_filename(manga_title)
     key = (volume_key or "").strip()
     if not key:
-        return f"{safe_title} - Hors-tome.cbz"
+        return f"{safe_title} - Uncategorized.cbz"
     if key.lower().startswith("pack "):
         safe_pack = sanitize_filename(key, max_len=30, fallback="Pack")
         return f"{safe_title} - {safe_pack}.cbz"
     if re.fullmatch(r"\d+", key):
         padded = key.zfill(2)
-        return f"{safe_title} - Tome {padded}.cbz"
+        return f"{safe_title} - Volume {padded}.cbz"
     safe_vol = sanitize_filename(key, max_len=30, fallback="X")
-    return f"{safe_title} - Tome {safe_vol}.cbz"
+    return f"{safe_title} - Volume {safe_vol}.cbz"
 
 
 def pick_best_cover(covers: list[VolumeCover], preferred_lang: str) -> Optional[VolumeCover]:
@@ -130,7 +130,7 @@ def pick_best_cover(covers: list[VolumeCover], preferred_lang: str) -> Optional[
 def group_chapters_by_volume(
     chapters: list[ChapterInfo],
     covers_by_volume: Optional[dict[str, list[VolumeCover]]] = None,
-    preferred_lang: str = "fr",
+    preferred_lang: str = "en",
     preferred_group: str = "",
     chapter_to_volume: Optional[dict[str, str]] = None,
     chunk_uncategorized: int = 0,
@@ -381,7 +381,7 @@ def build_comic_info_xml(
     )
     used_sources = list(dict.fromkeys(c.source_id for c in volume.chapters if c.source_id))
     source_label = ", ".join(used_sources) if (manga.source_id == "combined" and used_sources) else manga.source_id
-    notes = f"Source: {source_label} ({language}). Contenu: {chapter_summary}"
+    notes = f"Source: {source_label} ({language}). Contents: {chapter_summary}"
     if anilist and anilist.site_url:
         notes += f" | AniList: {anilist.site_url}"
     add("Notes", notes)

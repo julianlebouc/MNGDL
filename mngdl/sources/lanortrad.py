@@ -66,7 +66,7 @@ class LanorTradSource(BaseMangaSource):
     """French scanlation source on lanortrad.com powered by static JS manifests."""
 
     source_id = "lanortrad"
-    display_name = "LanorTrad (VF)"
+    display_name = "LanorTrad (FR)"
     supported_languages = ("fr",)
 
     def __init__(self, session: Optional[requests.Session] = None, timeout: int = 18) -> None:
@@ -199,7 +199,7 @@ class LanorTradSource(BaseMangaSource):
                     id=f"{manga.id}||{num_raw}||{folder}",
                     volume="",
                     chapter=ch_num,
-                    title=f"Chapitre {ch_num}",
+                    title=f"Chapter {ch_num}",
                     language="fr",
                     pages=pages,
                     source_id=self.source_id,
@@ -214,27 +214,27 @@ class LanorTradSource(BaseMangaSource):
     def get_chapter_image_urls(self, chapter: ChapterInfo, quality: str = "data") -> list[str]:
         parts = chapter.id.split("||")
         if len(parts) != 3:
-            raise SourceError(f"Identifiant de chapitre LanorTrad invalide: {chapter.id}")
+            raise SourceError(f"Invalid LanorTrad chapter ID: {chapter.id}")
         series_id, num_raw, folder = parts
 
         _, _, page_files = self._load_manifests()
         pages_path = page_files.get(series_id)
         if not pages_path:
-            raise SourceError(f"Manifeste de pages introuvable sur LanorTrad pour {series_id}.")
+            raise SourceError(f"Page manifest not found on LanorTrad for {series_id}.")
 
         pages_js = self._get_text(f"{LANORTRAD_BASE}/{pages_path.lstrip('/')}", referer=f"{LANORTRAD_BASE}/")
         m_obj = re.search(r"=\s*(\{.*\})\s*;?\s*$", pages_js, flags=re.DOTALL)
         if not m_obj:
-            raise SourceError(f"Format de pages invalide sur LanorTrad pour {chapter.title or chapter.id}.")
+            raise SourceError(f"Invalid page format on LanorTrad for {chapter.title or chapter.id}.")
 
         try:
             pages_map = json.loads(m_obj.group(1))
         except ValueError as exc:
-            raise SourceError(f"JSON invalide sur LanorTrad: {exc}") from exc
+            raise SourceError(f"Invalid JSON on LanorTrad: {exc}") from exc
 
         files = ((pages_map.get(num_raw) or {}).get("f")) or []
         if not isinstance(files, list) or not files:
-            raise SourceError(f"Aucune image trouvée sur LanorTrad pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on LanorTrad for {chapter.title or chapter.id}.")
 
         encoded_series = quote(series_id, safe="")
         encoded_folder = "/".join(quote(seg, safe="") for seg in folder.split("/") if seg != "")

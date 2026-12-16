@@ -11,6 +11,6 @@ class MangaScantradSource(MadaraSource):
     """Large French Madara manga/manhwa catalog on manga-scantrad.com."""
 
     source_id = "mangascantrad"
-    display_name = "Manga-Scantrad (VF)"
+    display_name = "Manga-Scantrad (FR)"
     base_url = MANGASCANTRAD_BASE
     group_name = "Manga-Scantrad"

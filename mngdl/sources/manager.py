@@ -42,30 +42,30 @@ from .weebcentral import WeebCentralSource
 from .yureiscan import YureiScanSource
 
 SOURCE_CHOICES: list[tuple[str, str]] = [
-    ("auto", "Toutes combinées (Auto)"),
-    ("animesama", "Anime-Sama (VF)"),
-    ("sushiscan", "SushiScan (VF)"),
-    ("mangaskai", "MangasKai (VF)"),
-    ("scanvf", "Scan-VF (VF)"),
-    ("lelmanga", "Lelmanga (VF)"),
-    ("lelscanfr", "LelscanFR (VF)"),
-    ("mangascantrad", "Manga-Scantrad (VF)"),
-    ("solarisscans", "SolarisScans (VF)"),
-    ("blossomscans", "BlossomScans (VF)"),
-    ("bigsolo", "BigSolo (VF)"),
-    ("poseidonscans", "PoseidonScans (VF)"),
-    ("pantheonscan", "Pantheon-Scan (VF)"),
-    ("fmteam", "FMTeam (VF)"),
-    ("mangacorporation", "Manga-Corporation (VF)"),
-    ("furyosociety", "FuryoSociety (VF)"),
-    ("scantradunion", "ScantradUnion (VF)"),
-    ("astralmanga", "AstralManga (VF)"),
-    ("punkrecordz", "PunkRecordz (VF)"),
-    ("dassouscan", "DassouScan (VF)"),
-    ("yureiscan", "YureiScan (VF)"),
-    ("teamscanr", "TeamScanR (VF)"),
-    ("lanortrad", "LanorTrad (VF)"),
-    ("mangadex", "MangaDex (Multilingue)"),
+    ("auto", "All Combined (Auto)"),
+    ("animesama", "Anime-Sama (FR)"),
+    ("sushiscan", "SushiScan (FR)"),
+    ("mangaskai", "MangasKai (FR)"),
+    ("scanvf", "Scan-VF (FR)"),
+    ("lelmanga", "Lelmanga (FR)"),
+    ("lelscanfr", "LelscanFR (FR)"),
+    ("mangascantrad", "Manga-Scantrad (FR)"),
+    ("solarisscans", "SolarisScans (FR)"),
+    ("blossomscans", "BlossomScans (FR)"),
+    ("bigsolo", "BigSolo (FR)"),
+    ("poseidonscans", "PoseidonScans (FR)"),
+    ("pantheonscan", "Pantheon-Scan (FR)"),
+    ("fmteam", "FMTeam (FR)"),
+    ("mangacorporation", "Manga-Corporation (FR)"),
+    ("furyosociety", "FuryoSociety (FR)"),
+    ("scantradunion", "ScantradUnion (FR)"),
+    ("astralmanga", "AstralManga (FR)"),
+    ("punkrecordz", "PunkRecordz (FR)"),
+    ("dassouscan", "DassouScan (FR)"),
+    ("yureiscan", "YureiScan (FR)"),
+    ("teamscanr", "TeamScanR (FR)"),
+    ("lanortrad", "LanorTrad (FR)"),
+    ("mangadex", "MangaDex (Multilingual)"),
     ("weebcentral", "WeebCentral (EN)"),
     ("mangakatana", "MangaKatana (EN)"),
     ("mangapill", "MangaPill (EN)"),
@@ -74,7 +74,7 @@ SOURCE_CHOICES: list[tuple[str, str]] = [
 ]
 
 SOURCE_LABELS: dict[str, str] = dict(SOURCE_CHOICES)
-SOURCE_LABELS["combined"] = "Multi-Sources Combinées"
+SOURCE_LABELS["combined"] = "Combined Multi-Source"
 
 _ARTICLE_PREFIX_RE = re.compile(r"^(?:l|le|la|les|the)\s+")
 _RICH_METADATA_PRIORITY = {

@@ -25,7 +25,7 @@ class ScanVFSource(BaseMangaSource):
     """French manga catalog on scan-vf.net (myMangaReader CMS)."""
 
     source_id = "scanvf"
-    display_name = "Scan-VF (VF)"
+    display_name = "Scan-VF (FR)"
     supported_languages = ("fr",)
 
     def __init__(self, session: Optional[requests.Session] = None, timeout: int = 18) -> None:
@@ -203,7 +203,7 @@ class ScanVFSource(BaseMangaSource):
                     id=href,
                     volume="",
                     chapter=ch_str,
-                    title=label or f"Chapitre {ch_str}",
+                    title=label or f"Chapter {ch_str}",
                     language="fr",
                     pages=-1,
                     source_id=self.source_id,
@@ -226,5 +226,5 @@ class ScanVFSource(BaseMangaSource):
             if full.startswith("https://"):
                 urls.append(full)
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur Scan-VF pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on Scan-VF for {chapter.title or chapter.id}.")
         return urls

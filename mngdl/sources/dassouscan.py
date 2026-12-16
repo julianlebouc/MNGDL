@@ -18,7 +18,7 @@ class DassouScanSource(BaseMangaSource):
     """French manga/manhwa source on dassouscan.com."""
 
     source_id = "dassouscan"
-    display_name = "DassouScan (VF)"
+    display_name = "DassouScan (FR)"
     supported_languages = ("fr",)
 
     def search(
@@ -123,11 +123,11 @@ class DassouScanSource(BaseMangaSource):
                     id=href,
                     volume=vol_num,
                     chapter=ch_num,
-                    title=label or f"Chapitre {ch_num}",
+                    title=label or f"Chapter {ch_num}",
                     language="fr",
                     pages=-1,
                     source_id=self.source_id,
-                    scanlation_group="DassouScan (Tome)" if is_bundle else "DassouScan",
+                    scanlation_group="DassouScan (Volume)" if is_bundle else "DassouScan",
                     referer=series_url,
                     is_volume_bundle=is_bundle,
                 )
@@ -147,7 +147,7 @@ class DassouScanSource(BaseMangaSource):
                         id=href,
                         volume=vol_num,
                         chapter=ch_num,
-                        title=label or f"Chapitre {ch_num}",
+                        title=label or f"Chapter {ch_num}",
                         language="fr",
                         pages=-1,
                         source_id=self.source_id,
@@ -173,5 +173,5 @@ class DassouScanSource(BaseMangaSource):
             ]
         urls = self._normalize_https_urls(DASSOU_BASE, raw_imgs)
         if not urls:
-            raise SourceError(f"Aucune image trouvée sur DassouScan pour {chapter.title or chapter.id}.")
+            raise SourceError(f"No images found on DassouScan for {chapter.title or chapter.id}.")
         return urls
